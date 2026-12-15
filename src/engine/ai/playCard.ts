@@ -323,7 +323,8 @@ function thirdHandOverOpponent(state: PlayState, canBeat: Card[], winner: Card, 
   const top = above[0]!;
   // A finesse only works against the second hand, so not when that hand is the visible dummy.
   const second = state.currentTrick[1]?.seat;
-  const secondHidden = !(second === state.dummy && state.dummyVisible);
+  // Nor when the second hand has shown out of the suit, since it cannot hold the missing card either.
+  const secondHidden = !!second && !(second === state.dummy && state.dummyVisible) && !knownVoid(state, second, led);
   if (!found.seen && secondHidden) {
     const known = knownRanks(state, led);
     const below = mine.filter((card) => card.rank < threat);
