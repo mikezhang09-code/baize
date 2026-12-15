@@ -387,6 +387,13 @@ function secondHandWin(state: PlayState, legal: Card[], ledCard: Card, led: Suit
   return pick ? lowestOfSequence(pick, ofSuit(state.hands[state.turn], led), state, floor) : null;
 }
 
+/** The cheapest card, but never a trump on partner's winning trick when a discard is possible. */
+function lowestNoRuff(legal: Card[], led: Suit, trump: Suit | null): Card {
+  if (legal.some((card) => card.suit === led)) return lowest(legal);
+  const discards = legal.filter((card) => card.suit !== trump);
+  return lowest(discards.length ? discards : legal);
+}
+
 function nextSeat(seat: Seat): Seat {
   return ({ N: "E", E: "S", S: "W", W: "N" } as const)[seat];
 }
@@ -405,14 +412,14 @@ function chooseFollow(state: PlayState, legal: Card[]): Card {
   const canBeat = legal.filter((card) => beats(card, winner.card, led, trump));
 
   // Do not play the ace on partner's king when the king is already the highest card out.
-  if (partnerWinning && declarerSide && !unsafeWinner(state, winner.card, led)) return lowest(legal);
+  if (partnerWinning && declarerSide && !unsafeWinner(state, winner.card, led)) return lowestNoRuff(legal, led, trump);
   if (partnerWinning && !declarerSide) {
     // Third hand high: partner led a spot card and the last hand may still beat it.
     if (trick.length === 2) {
       const high = thirdHandHigh(state, legal, winner.card, led);
       if (high) return high;
     }
-    return lowest(legal);
+    return lowestNoRuff(legal, led, trump);
   }
   if (lastToPlay) return canBeat.length ? cheapestWinner(canBeat, led, trump, winner.card) : lowest(legal);
   if (trick.length === 2 && canBeat.length) {

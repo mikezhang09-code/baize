@@ -332,6 +332,20 @@ describe("robot table", () => {
     expect(chooseCard(after(later))).toEqual({ suit: "D", rank: 14 });
   });
 
+  it("discards rather than ruffing partner's winning card", () => {
+    const hands = {
+      N: parseCards("KS 6S KH QH TH 6H JD 5D QC JC TC 8C 2C"),
+      E: parseCards("TS 5S 4S 3S 5H 4H KD QD 8D 7D 6D 4D KC"),
+      S: parseCards("AS QS JS 9S 2S 7H 3H AD 9D 9C 7C 5C 4C"),
+      W: parseCards("8S 7S AH JH 9H 8H 2H TD 3D 2D AC 6C 3C"),
+    };
+    let state = startPlay({ level: 5, strain: "C", declarer: "N", multiplier: 1 }, hands);
+    const played = "KD AD 2D 5D 4C 3C 8C KC 6D 9D TD JD QC 3S 5C AC 3D 2C 4D 7C 9C 6C TC 4H 6S 4S 9S 7S AS 8S KS 5S QS 2H 6H TS JS 8H TH 5H 2S 9H";
+    for (const code of played.split(" ")) state = applyPlay(state, parseCards(code)[0]!);
+    // South's 2♠ is the last spade and wins the trick: North keeps the J♣.
+    expect(chooseCard(state).suit).toBe("H");
+  });
+
   it("avoids grand slams on ordinary deals", () => {
     let grand = 0;
     let games = 0;
