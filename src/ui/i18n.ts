@@ -15,6 +15,7 @@ export interface Copy {
   soundOff: string;
   nextDeal: string;
   showResult: string;
+  downloadDeal: string;
   newRubber: string;
   leave: string;
   leaveNow: string;
@@ -101,6 +102,7 @@ const EN: Copy = {
   soundOff: "Sound off",
   nextDeal: "Next deal",
   showResult: "Result",
+  downloadDeal: "Download deal",
   newRubber: "New rubber",
   leave: "Leave rubber",
   leaveNow: "End rubber now",
@@ -187,6 +189,7 @@ const ZH: Copy = {
   soundOff: "声音关",
   nextDeal: "下一副",
   showResult: "结果",
+  downloadDeal: "下载牌局",
   newRubber: "新的一盘",
   leave: "结束这盘",
   leaveNow: "现在结算",

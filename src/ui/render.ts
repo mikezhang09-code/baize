@@ -433,7 +433,7 @@ function resultOverlay(model: Model): string {
     ${honorLine(model)}
     <p class="running">${esc(fill(text.rubberTotal, { ns: total.NS, ew: total.EW }))}</p>
     ${diagram(model)}
-    <div class="sheet-actions">${rubberNote}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
+    <div class="sheet-actions">${rubberNote}${model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
   </div></div>`;
 }
 
@@ -500,6 +500,7 @@ export function renderApp(model: Model): string {
         <button type="button" data-action="sound">${model.muted ? esc(text.soundOff) : esc(text.soundOn)}</button>
         ${model.phase === "result" ? `<button type="button" data-action="next">${esc(text.nextDeal)}</button>` : ""}
         ${(model.phase === "result" || model.phase === "done") && !model.sheetOpen ? `<button type="button" data-action="show-result">${esc(text.showResult)}</button>` : ""}
+        ${(model.phase === "result" || model.phase === "done") && model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}
         <button type="button" data-action="open-tutorial">${esc(text.tutorial)}</button>
         <button type="button" data-action="open-play-lesson">${esc(text.playLesson)}</button>
         <button type="button" data-action="open-playbook">${esc(text.playbook)}</button>

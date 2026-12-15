@@ -13,6 +13,7 @@ import { suggestedGuide } from "./playbook";
 import { otherLang } from "./i18n";
 import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
+import { dealFileName, dealMarkdown } from "./dealRecord";
 
 let model: Model = freshModel();
 let root: Element | null = null;
@@ -284,6 +285,10 @@ function onClick(event: Event): void {
     paint();
     return;
   }
+  if (action === "download") {
+    downloadDeal();
+    return;
+  }
   if (action === "next") {
     if (!model.rubber || model.rubber.rubberOver) return;
     startDeal();
@@ -327,6 +332,29 @@ function turnLesson(dir: 1 | -1): void {
 function playSelected(): void {
   if (!model.selected) return;
   chooseHumanCard(model.selected);
+}
+
+function downloadDeal(): void {
+  if (!model.rubber || !model.hands || !model.auction || !model.score) return;
+  // The rubber has already moved on to the next deal number once this deal was scored.
+  const input = {
+    seed: model.seed,
+    dealNumber: model.rubber.dealNumber - 1,
+    hands: model.hands,
+    auction: model.auction,
+    play: model.play,
+    score: model.score,
+    vulnerable: model.vulAtDeal,
+  };
+  const blob = new Blob([dealMarkdown(input)], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = dealFileName(input);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function beginRubber(): void {
