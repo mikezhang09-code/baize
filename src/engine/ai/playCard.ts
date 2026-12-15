@@ -182,6 +182,13 @@ export function chooseCard(state: PlayState, partnerSuitHint: Suit | null = part
   const legal = legalPlays(state, seat);
   if (legal.length === 0) throw new Error("no legal card");
   if (legal.length === 1) return legal[0]!;
+  const chosen = chooseCardUnchecked(state, legal, partnerSuitHint);
+  if (legal.some((card) => card.suit === chosen.suit && card.rank === chosen.rank)) return chosen;
+  return legal[0]!;
+}
+
+function chooseCardUnchecked(state: PlayState, legal: Card[], partnerSuitHint: Suit | null): Card {
+  const seat = state.turn;
 
   const declarer = state.contract.declarer;
   const onDeclarerSide = sideOf(seat) === sideOf(declarer);

@@ -10,6 +10,8 @@ import type { Call, Card, Seat, Strain } from "../engine/types";
 import { freshModel, type Model } from "./model";
 import { playableSeat, renderApp } from "./render";
 import { suggestedGuide } from "./playbook";
+import { otherLang } from "./i18n";
+import { activeLessons } from "./tutorial";
 
 let model: Model = freshModel();
 let root: Element | null = null;
@@ -32,7 +34,7 @@ function onKey(event: KeyboardEvent): void {
   const tag = event.target instanceof HTMLElement ? event.target.tagName : "";
   if (tag === "INPUT" || tag === "TEXTAREA") return;
   if (event.key === "Escape") {
-    if (model.playbook || model.rules || model.convention) {
+    if (model.playbook || model.rules || model.convention || model.tutorial) {
       event.preventDefault();
       closeReading();
       return;
@@ -49,7 +51,21 @@ function onKey(event: KeyboardEvent): void {
     else openPlaybook();
     return;
   }
-  if (model.playbook || model.rules || model.convention) return;
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && (model.phase === "result" || model.phase === "done") && model.play && !model.playbook && !model.rules && !model.convention && !model.tutorial && !model.sheetOpen) {
+    event.preventDefault();
+    const total = model.play.tricks.length;
+    if (total === 0) return;
+    const dir = event.key === "ArrowRight" ? 1 : -1;
+    model.reviewTrick = Math.min(total - 1, Math.max(0, model.reviewTrick + dir));
+    paint();
+    return;
+  }
+  if (model.playbook || model.rules || model.convention || model.tutorial) return;
+  if (event.key === "Enter" && model.selected && model.phase === "play") {
+    event.preventDefault();
+    playSelected();
+    return;
+  }
   if (event.key !== "p" && event.key !== "P") return;
   if (model.phase !== "bid" || !model.auction || turnOf(model.auction) !== "S") return;
   event.preventDefault();
@@ -57,13 +73,14 @@ function onKey(event: KeyboardEvent): void {
 }
 
 function reading(): boolean {
-  return model.playbook || model.rules || model.convention;
+  return model.playbook || model.rules || model.convention || model.tutorial;
 }
 
 function openPlaybook(): void {
   model.playbook = true;
   model.rules = false;
   model.convention = false;
+  model.tutorial = false;
   model.guide = suggestedGuide(model);
   paint();
 }
@@ -72,6 +89,7 @@ function closeReading(): void {
   model.playbook = false;
   model.rules = false;
   model.convention = false;
+  model.tutorial = false;
   paint();
 }
 
@@ -101,6 +119,7 @@ function onClick(event: Event): void {
     model.rules = true;
     model.convention = false;
     model.playbook = false;
+    model.tutorial = false;
     paint();
     return;
   }
@@ -112,6 +131,7 @@ function onClick(event: Event): void {
     model.convention = true;
     model.rules = false;
     model.playbook = false;
+    model.tutorial = false;
     paint();
     return;
   }
@@ -137,6 +157,77 @@ function onClick(event: Event): void {
     return;
   }
   if (action === "noop") return;
+  if (action === "lang") {
+    model.lang = otherLang(model.lang);
+    try {
+      localStorage.setItem("baize-lang", model.lang);
+    } catch {
+      /* ignore */
+    }
+    paint();
+    return;
+  }
+  if (action === "open-tutorial") {
+    model.tutorial = true;
+    model.track = "bid";
+    model.playbook = false;
+    model.rules = false;
+    model.convention = false;
+    model.lesson = 0;
+    model.pick = null;
+    model.storyStep = 0;
+    paint();
+    return;
+  }
+  if (action === "open-play-lesson") {
+    model.tutorial = true;
+    model.track = "play";
+    model.playbook = false;
+    model.rules = false;
+    model.convention = false;
+    model.lesson = 0;
+    model.pick = null;
+    model.storyStep = 0;
+    paint();
+    return;
+  }
+  if (action === "close-tutorial") {
+    closeReading();
+    return;
+  }
+  if (action === "lesson-choice" && target.dataset.choice) {
+    if (!model.pick) model.pick = target.dataset.choice;
+    paint();
+    return;
+  }
+  if (action === "page-next") {
+    turnPage(1);
+    return;
+  }
+  if (action === "page-prev") {
+    turnPage(-1);
+    return;
+  }
+  if (action === "lesson-next") {
+    turnLesson(1);
+    return;
+  }
+  if (action === "lesson-prev") {
+    turnLesson(-1);
+    return;
+  }
+  if (action === "trick-prev" || action === "trick-next") {
+    const total = model.play?.tricks.length ?? 0;
+    if (total === 0) return;
+    const dir = action === "trick-next" ? 1 : -1;
+    model.reviewTrick = Math.min(total - 1, Math.max(0, model.reviewTrick + dir));
+    paint();
+    return;
+  }
+  if (action === "play-selected") {
+    playSelected();
+    return;
+  }
   if (action === "close-result") {
     model.sheetOpen = false;
     paint();
@@ -199,6 +290,30 @@ function onClick(event: Event): void {
   if (action === "card" && target.dataset.key) chooseHumanCard(target.dataset.key);
 }
 
+function turnPage(dir: 1 | -1): void {
+  const lesson = activeLessons(model.track)[model.lesson];
+  if (!lesson || lesson.kind !== "story") return;
+  const next = model.storyStep + dir;
+  if (next < 0 || next >= lesson.steps.length) return;
+  model.storyStep = next;
+  paint();
+}
+
+function turnLesson(dir: 1 | -1): void {
+  const list = activeLessons(model.track);
+  const next = model.lesson + dir;
+  if (next < 0 || next >= list.length) return;
+  model.lesson = next;
+  model.pick = null;
+  model.storyStep = 0;
+  paint();
+}
+
+function playSelected(): void {
+  if (!model.selected) return;
+  chooseHumanCard(model.selected);
+}
+
 function beginRubber(): void {
   ticket += 1;
   model.rubber = newRubber(model.seed);
@@ -208,6 +323,7 @@ function beginRubber(): void {
   model.rules = false;
   model.convention = false;
   model.playbook = false;
+  model.tutorial = false;
   model.sheetOpen = false;
   startDeal();
 }
@@ -221,6 +337,7 @@ function startDeal(): void {
   model.play = null;
   model.score = null;
   model.selected = null;
+  model.reviewTrick = 0;
   model.sheetOpen = false;
   model.confirmEnd = false;
   model.phase = "shuffle";
@@ -273,9 +390,23 @@ function advance(): void {
     }
     after(560, () => {
       if (model.phase !== "play" || !model.play) return;
-      commitCard(chooseCard(model.play));
+      const card = safeRobotCard();
+      if (card) commitCard(card);
     });
   }
+}
+
+function safeRobotCard(): Card | null {
+  if (!model.play) return null;
+  const legal = legalPlays(model.play);
+  if (legal.length === 0) return null;
+  try {
+    const card = chooseCard(model.play);
+    if (legal.some((candidate) => candidate.suit === card.suit && candidate.rank === card.rank)) return card;
+  } catch {
+    /* The table must not freeze if the robot offers a card it cannot play. */
+  }
+  return legal[0] ?? null;
 }
 
 function humanMayPlaySeat(seat: Seat): boolean {
@@ -370,6 +501,7 @@ function finishDeal(score: ReturnType<typeof scoreDeal>): void {
     game: model.rubber.nsGames + model.rubber.ewGames > games,
   });
   model.selected = null;
+  model.reviewTrick = 0;
   model.sheetOpen = true;
   model.phase = model.rubber.rubberOver ? "done" : "result";
   if (!score.contract) tableAudio.passedOut();

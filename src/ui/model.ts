@@ -1,4 +1,5 @@
 import type { AuctionState, Card, DealScore, PlayState, RubberState, Seat, Side } from "../engine/types";
+import type { Lang } from "./i18n";
 
 export type Phase = "intro" | "shuffle" | "bid" | "play" | "resolve" | "result" | "done";
 
@@ -15,6 +16,7 @@ export interface HistoryRow {
 
 export interface Model {
   phase: Phase;
+  lang: Lang;
   seed: number;
   rubber: RubberState | null;
   hands: Record<Seat, Card[]> | null;
@@ -28,9 +30,26 @@ export interface Model {
   rules: boolean;
   convention: boolean;
   playbook: boolean;
+  tutorial: boolean;
+  track: "bid" | "play";
+  lesson: number;
+  pick: string | null;
+  storyStep: number;
   guide: GuideTab;
+  reviewTrick: number;
   confirmEnd: boolean;
   muted: boolean;
+}
+
+function initialLang(): Lang {
+  try {
+    const saved = localStorage.getItem("baize-lang");
+    if (saved === "en" || saved === "zh") return saved;
+  } catch {
+    /* private mode */
+  }
+  if (typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("zh")) return "zh";
+  return "en";
 }
 
 export function freshModel(): Model {
@@ -42,6 +61,7 @@ export function freshModel(): Model {
   }
   return {
     phase: "intro",
+    lang: initialLang(),
     seed: Math.floor(Math.random() * 1_000_000_000),
     rubber: null,
     hands: null,
@@ -55,7 +75,13 @@ export function freshModel(): Model {
     rules: false,
     convention: false,
     playbook: false,
+    tutorial: false,
+    track: "bid",
+    lesson: 0,
+    pick: null,
+    storyStep: 0,
     guide: "plan",
+    reviewTrick: 0,
     confirmEnd: false,
     muted,
   };
