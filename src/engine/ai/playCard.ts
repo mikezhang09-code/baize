@@ -14,21 +14,65 @@ function ofSuit(cards: Card[], suit: Suit): Card[] {
   return cards.filter((card) => card.suit === suit);
 }
 
-function partnerBidsFromAuction(): Suit | null {
-  return null;
+function partnerOpeningLead(state: PlayState): Suit | null {
+  const first = state.tricks[0];
+  if (!first) return null;
+  const lead = first.cards[0];
+  if (!lead || lead.seat !== partnerOf(state.turn)) return null;
+  return lead.card.suit;
+}
+
+function nakedAce(cards: Card[]): boolean {
+  const ordered = [...cards].sort((a, b) => b.rank - a.rank);
+  return ordered[0]?.rank === 14 && (ordered.length < 2 || ordered[1]!.rank < 13);
+}
+
+/** Opening lead: a sequence, then a singleton, then fourth best. An unsupported ace stays in hand. */
+function defenseLead(hand: Card[], trump: Suit | null): Card | null {
+  const suits = (["S", "H", "D", "C"] as Suit[]).filter((suit) => suit !== trump && ofSuit(hand, suit).length > 0);
+  suits.sort((a, b) => ofSuit(hand, b).length - ofSuit(hand, a).length);
+  for (const suit of suits) {
+    const top = sequenceTop(ofSuit(hand, suit));
+    if (top) return top;
+  }
+  if (trump) {
+    const singleton = suits.find((suit) => ofSuit(hand, suit).length === 1 && ofSuit(hand, suit)[0]!.rank < 14);
+    if (singleton) return ofSuit(hand, singleton)[0]!;
+  }
+  for (const suit of suits) {
+    const cards = ofSuit(hand, suit);
+    if (nakedAce(cards) && cards.length > 1 && suits.length > 1) continue;
+    if (cards.length >= 4) return fourthBest(cards);
+    if (cards.length === 3) return lowest(cards);
+    if (cards.length === 2) return highest(cards);
+    return cards[0]!;
+  }
+  const fallback = suits[0];
+  if (!fallback) return null;
+  const cards = ofSuit(hand, fallback);
+  return cards.length >= 4 ? fourthBest(cards) : lowest(cards);
+}
+
+function declarerFallback(mine: Card[], other: Card[], trump: Suit | null, legal: Card[]): Card {
+  const suits = (["S", "H", "D", "C"] as Suit[])
+    .filter((suit) => suit !== trump && legal.some((card) => card.suit === suit))
+    .sort((a, b) => ofSuit(other, b).length - ofSuit(other, a).length || ofSuit(mine, b).length - ofSuit(mine, a).length);
+  for (const suit of suits) {
+    const my = ofSuit(mine, suit);
+    const top = sequenceTop(my);
+    if (top) return top;
+    const high = highest(my);
+    const partnerHigh = ofSuit(other, suit).length ? highest(ofSuit(other, suit)).rank : 0;
+    // Keep a lone honor when partner has nothing higher to lead toward.
+    if (high.rank >= 12 && my.length > 1 && partnerHigh < high.rank && suits.length > 1) continue;
+    return lowest(my);
+  }
+  return lowest(legal);
 }
 
 function sequenceTop(cards: Card[]): Card | null {
   const ordered = [...cards].sort((a, b) => b.rank - a.rank);
-  if (ordered.length >= 2 && ordered[0]!.rank === ordered[1]!.rank + 1 && ordered[0]!.rank >= 12) {
-    return ordered[0]!;
-  }
-  if (
-    ordered.length >= 3 &&
-    ordered[0]!.rank >= 13 &&
-    ordered[0]!.rank === ordered[1]!.rank + 1 &&
-    ordered[1]!.rank === ordered[2]!.rank + 1
-  ) {
+  if (ordered.length >= 2 && ordered[0]!.rank === ordered[1]!.rank + 1 && ordered[0]!.rank >= 11) {
     return ordered[0]!;
   }
   return null;
@@ -70,6 +114,21 @@ function leadTowardTenace(mine: Card[], other: Card[], trump: Suit | null): Card
   return null;
 }
 
+function leadToWinners(mine: Card[], other: Card[], played: Card[], trump: Suit | null): Card | null {
+  for (const suit of ["S", "H", "D", "C"] as Suit[]) {
+    if (suit === trump) continue;
+    const my = ofSuit(mine, suit);
+    const theirs = ofSuit(other, suit);
+    if (my.length === 0 || theirs.length === 0) continue;
+    const outstanding = new Set<number>();
+    for (let rank = 2; rank <= 14; rank++) outstanding.add(rank);
+    for (const card of [...my, ...theirs, ...played.filter((card) => card.suit === suit)]) outstanding.delete(card.rank);
+    if ([...outstanding].some((rank) => rank > highest(theirs).rank)) continue;
+    return lowest(my);
+  }
+  return null;
+}
+
 function cashingLead(mine: Card[], other: Card[], played: Card[], trump: Suit | null): Card | null {
   for (const suit of ["S", "H", "D", "C"] as Suit[]) {
     if (suit === trump) continue;
@@ -101,6 +160,10 @@ function chooseLead(state: PlayState, seatHand: Card[], otherHand: Card[]): Card
       const playedTrumps = played.filter((card) => card.suit === trump).length;
       const outstanding = 13 - myTrumps.length - partnerTrumps.length - playedTrumps;
       if (myTrumps.length > 0 && outstanding > 0 && myTrumps.length + partnerTrumps.length >= outstanding) {
+        const partnerHigher = partnerTrumps.some((card) => card.rank > highest(myTrumps).rank);
+        const top = highest(myTrumps);
+        // Cash the ace, or a sequence. Otherwise lead low toward partner's honor.
+        if (!partnerHigher && (top.rank === 14 || sequenceTop(myTrumps))) return top;
         return lowest(myTrumps);
       }
     }
@@ -108,44 +171,53 @@ function chooseLead(state: PlayState, seatHand: Card[], otherHand: Card[]): Card
     if (toward && legal.some((card) => card.suit === toward.suit && card.rank === toward.rank)) return toward;
     const cash = cashingLead(seatHand, otherHand, played, trump);
     if (cash) return cash;
+    const cross = leadToWinners(seatHand, otherHand, played, trump);
+    if (cross) return cross;
+    return declarerFallback(seatHand, otherHand, trump, legal);
   }
 
   if (!declarerSide && opening) {
-    const suits = (["S", "H", "D", "C"] as Suit[]).filter((suit) => suit !== trump && ofSuit(seatHand, suit).length > 0);
-    suits.sort((a, b) => ofSuit(seatHand, b).length - ofSuit(seatHand, a).length);
-    if (!trump) {
-      const suit = suits[0];
-      if (suit) {
-        const cards = ofSuit(seatHand, suit);
-        return sequenceTop(cards) ?? (cards.length >= 4 ? fourthBest(cards) : highest(cards));
-      }
-    } else {
-      for (const suit of suits) {
-        const cards = ofSuit(seatHand, suit);
-        const top = sequenceTop(cards);
-        if (top) return top;
-        if (cards.length === 1) return cards[0]!;
-      }
-      const suit = suits[0];
-      if (suit) {
-        const cards = ofSuit(seatHand, suit);
-        return cards.length >= 4 ? fourthBest(cards) : lowest(cards);
-      }
-      const trumps = ofSuit(seatHand, trump);
-      if (trumps.length) return lowest(trumps);
-    }
+    return defenseLead(seatHand, trump) ?? lowest(legal);
   }
 
   if (!declarerSide) {
-    const suits = (["S", "H", "D", "C"] as Suit[]).filter((suit) => suit !== trump);
-    suits.sort((a, b) => ofSuit(seatHand, b).length - ofSuit(seatHand, a).length);
+    const suits = (["S", "H", "D", "C"] as Suit[]).filter((suit) => suit !== trump && ofSuit(seatHand, suit).length > 0);
     for (const suit of suits) {
-      const cards = ofSuit(seatHand, suit);
-      if (cards.length) return sequenceTop(cards) ?? lowest(cards);
+      const top = sequenceTop(ofSuit(seatHand, suit));
+      if (top && top.rank >= 13) return top;
     }
+    const back = partnerOpeningLead(state);
+    if (back && back !== trump && ofSuit(seatHand, back).length > 0) return lowest(ofSuit(seatHand, back));
+    return defenseLead(seatHand, trump) ?? lowest(legal);
   }
 
-  return lowest(legal);
+  return declarerFallback(seatHand, otherHand, trump, legal);
+}
+
+function shouldHoldUp(state: PlayState, legal: Card[], led: Suit): boolean {
+  if (state.trump) return false;
+  const inSuit = legal.filter((card) => card.suit === led);
+  const ace = inSuit.some((card) => card.rank === 14);
+  const king = inSuit.some((card) => card.rank === 13);
+  if (!ace || king || inSuit.length > 3) return false;
+  const earlier = state.tricks.filter((trick) => trick.cards[0]?.card.suit === led).length;
+  return earlier === 0;
+}
+
+function unsafeWinner(state: PlayState, winner: Card, led: Suit): boolean {
+  if (sideOf(state.turn) !== sideOf(state.contract.declarer)) return winner.rank < 14;
+  const known = new Set<string>();
+  const mark = (card: Card) => known.add(`${card.suit}${card.rank}`);
+  for (const card of state.hands[state.contract.declarer]) mark(card);
+  for (const card of state.hands[state.dummy]) mark(card);
+  for (const card of playedCards(state)) mark(card);
+  for (const suit of ["S", "H", "D", "C"] as Suit[]) {
+    for (let rank = 2; rank <= 14; rank++) {
+      if (known.has(`${suit}${rank}`)) continue;
+      if (beats({ suit, rank }, winner, led, state.trump)) return true;
+    }
+  }
+  return false;
 }
 
 function chooseFollow(state: PlayState, legal: Card[]): Card {
@@ -161,13 +233,18 @@ function chooseFollow(state: PlayState, legal: Card[]): Card {
   const lastToPlay = trick.length === 3;
   const canBeat = legal.filter((card) => beats(card, winner.card, led, trump));
 
+  // Do not play the ace on partner's king when the king is already the highest card out.
+  if (partnerWinning && declarerSide && !unsafeWinner(state, winner.card, led)) return lowest(legal);
   if (partnerWinning && !declarerSide) return lowest(legal);
   if (lastToPlay) return canBeat.length ? cheapestWinner(canBeat, led, trump, winner.card) : lowest(legal);
   if (trick.length === 2 && canBeat.length) return cheapestWinner(canBeat, led, trump, winner.card);
   if (trick.length === 1 && !declarerSide) return lowest(legal);
-  if (declarerSide && canBeat.length && winner.card.rank < 12) {
+
+  if (declarerSide && trick.length === 1 && shouldHoldUp(state, legal, led)) return lowest(legal);
+  if (declarerSide && canBeat.length) {
     const cheap = cheapestWinner(canBeat, led, trump, winner.card);
-    if (cheap.rank <= winner.card.rank + 2 || cheap.suit === trump) return cheap;
+    const honorLead = winner.card.rank >= 12;
+    if (cheap.suit === trump || cheap.rank <= winner.card.rank + 2 || (honorLead && cheap.rank >= 13)) return cheap;
   }
   return lowest(legal);
 }
@@ -177,7 +254,7 @@ function chooseFollow(state: PlayState, legal: Card[]): Card {
  * Declarer may use dummy. Defenders see dummy only after the opening lead,
  * and never see the closed hands.
  */
-export function chooseCard(state: PlayState, partnerSuitHint: Suit | null = partnerBidsFromAuction()): Card {
+export function chooseCard(state: PlayState, partnerSuitHint: Suit | null = null): Card {
   const seat = state.turn;
   const legal = legalPlays(state, seat);
   if (legal.length === 0) throw new Error("no legal card");

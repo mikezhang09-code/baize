@@ -76,7 +76,7 @@ If the rubber is ended early, the side that alone has a game scores 300, and the
 
 ## The robots’ agreement
 
-The robots bid a plain five-card-major system. Openings of one of a suit start at about 12 high-card points. 1NT is a balanced 15–17 without a five-card major. 2NT is 20–21. 2♣ is strong. Weak two-bids and three-level preempts show long suits and less than an opening hand. Over 1NT, 2♣ asks for a major and 2♦ or 2♥ transfers. Raises of a major are invitational at the three level and game with more. They choose a call from their own hand only, and in the play they see dummy only after the opening lead.
+The robots bid a plain five-card-major system. Openings of one of a suit start at about 12 high-card points. 1NT is a balanced 15–17 without a five-card major. A balanced 18–19 opens one of a minor and rebids 2NT. 2NT is 20–21. 2♣ is strong. Weak two-bids and three-level preempts show long suits and less than an opening hand. Over 1NT, 2♣ asks for a major and 2♦ or 2♥ transfers. Raises of a major are invitational at the three level and game with more; a doubleton counts one extra point, a singleton two, and a void three. They choose a call from their own hand only, and in the play they see dummy only after the opening lead.
 
 ## Sources
 

@@ -41,8 +41,8 @@ export function agreementOverlay(lang: Lang): string {
       ? `<ul>
       <li>12 点或更多开叫一门花色。高花保证五张。没有高花就叫较长的低花；低花 4–4 叫方块，3–3 叫梅花。</li>
       <li>1NT 是 15–17 点的平均牌型。2♣ 问四张高花。2♦ 和 2♥ 分别转叫红心和黑桃。2NT 是邀请，3NT 是成局。</li>
-      <li>开叫 2NT 是 20–21 点平均牌。2♣ 是强牌，大约 22 点或更多，2♦ 是等候。</li>
-      <li>加叫同伴的高花：6–9 点叫到二阶，10–12 点叫到三阶，再多就叫到成局。</li>
+      <li>18–19 点的平均牌先开叫一门低花，下一轮叫 2NT。开叫 2NT 是 20–21 点。2♣ 是强牌，大约 22 点或更多，2♦ 是等候。</li>
+      <li>加叫同伴的高花：6–9 点叫到二阶，10–12 点叫到三阶，再多就叫到成局。双张多算 1 点，单张多算 2 点，缺门多算 3 点。</li>
       <li>一阶应叫新花色大约 6 点。二阶新花色大约 10 点。</li>
       <li>弱二是六张套、大约 6–10 点。三阶开叫是七张套，不够开叫的牌力。</li>
       <li>争叫是五张套。对开叫花色的加倍是技术性加倍：这门短，其他花色有支持。</li>
@@ -51,8 +51,8 @@ export function agreementOverlay(lang: Lang): string {
       : `<ul>
       <li>Open one of a suit with 12 or more points. Majors promise five cards. With no major, open the longer minor; 4–4 is diamonds, 3–3 is clubs.</li>
       <li>1NT is 15–17 balanced. 2♣ asks for a four-card major. 2♦ and 2♥ are transfers to hearts and spades. 2NT invites, 3NT is to play.</li>
-      <li>A 2NT opening is 20–21 balanced. 2♣ is strong, about 22 or more, and 2♦ waits.</li>
-      <li>A raise of partner’s major is 6–9 at the two level, 10–12 at the three level, and game with more.</li>
+      <li>With a balanced 18–19, open one of a minor and rebid 2NT. A 2NT opening is 20–21. 2♣ is strong, about 22 or more, and 2♦ waits.</li>
+      <li>A raise of partner’s major is 6–9 at the two level, 10–12 at the three level, and game with more. A doubleton counts 1 extra, a singleton 2, a void 3.</li>
       <li>A new suit at the one level shows about 6 points. At the two level it shows about 10.</li>
       <li>Weak twos are a six-card suit and about 6–10 points. Three-level openings are seven cards and less than an opening hand.</li>
       <li>An overcall is a five-card suit. A double of an opening suit bid is for takeout: short in that suit, with support for the others.</li>

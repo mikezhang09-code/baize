@@ -113,6 +113,126 @@ describe("robot table", () => {
     expect(card.suit).toBe(state.currentTrick[0]!.card.suit);
   });
 
+  it("passes a game that has already been bid", () => {
+    const south = cards("KS 8S 4S QH 6H 3H AD 8D 5D 4D 9C 7C 2C");
+    let auction = createAuction("N");
+    const calls: Call[] = [
+      { type: "bid", level: 1, strain: "S" },
+      { type: "bid", level: 2, strain: "D" },
+      { type: "bid", level: 3, strain: "S" },
+      { type: "pass" },
+      { type: "bid", level: 4, strain: "S" },
+      { type: "pass" },
+    ];
+    for (const call of calls) auction = applyCall(auction, call);
+    expect(chooseCall("S", south, auction, NV)).toEqual({ type: "pass" });
+  });
+
+  it("does not outbid the opponents past game", () => {
+    let auction = createAuction("N");
+    const calls: Call[] = [
+      { type: "bid", level: 1, strain: "S" },
+      { type: "pass" },
+      { type: "bid", level: 2, strain: "S" },
+      { type: "bid", level: 5, strain: "H" },
+    ];
+    for (const call of calls) auction = applyCall(auction, call);
+    const north = cards("AS QS JS 9S 7S 5H 4H 3H KD 8D 6D KC 4C");
+    expect(chooseCall("N", north, auction, NV)).toEqual({ type: "pass" });
+  });
+
+  it("raises a balanced 2NT response to 3NT and keeps a minimum two-over-one below game", () => {
+    const opener = cards("AS 8S 6S 3S KH 7H 5H QD 8D 4D KC 9C 4C");
+    let auction = createAuction("S");
+    auction = applyCall(auction, { type: "bid", level: 1, strain: "C" });
+    auction = applyCall(auction, { type: "pass" });
+    auction = applyCall(auction, { type: "bid", level: 2, strain: "NT" });
+    auction = applyCall(auction, { type: "pass" });
+    expect(chooseCall("S", opener, auction, NV)).toEqual({ type: "bid", level: 3, strain: "NT" });
+
+    const minimum = cards("AS KS 8S 6S 4S QH 5H 8D 4D KC QC 7C 3C");
+    let suit = createAuction("S");
+    suit = applyCall(suit, { type: "bid", level: 1, strain: "S" });
+    suit = applyCall(suit, { type: "pass" });
+    suit = applyCall(suit, { type: "bid", level: 2, strain: "C" });
+    suit = applyCall(suit, { type: "pass" });
+    expect(chooseCall("S", minimum, suit, NV)).toEqual({ type: "bid", level: 3, strain: "C" });
+  });
+
+  it("transfers a five-card major and invites with eight or nine", () => {
+    let nt = createAuction("S");
+    nt = applyCall(nt, { type: "bid", level: 1, strain: "NT" });
+    nt = applyCall(nt, { type: "pass" });
+    expect(chooseCall("N", cards("8S 5S 3S KH QH 9H 6H 4H 8D 7D 3D 9C 2C"), nt, NV)).toEqual({
+      type: "bid",
+      level: 2,
+      strain: "D",
+    });
+
+    let transferred = nt;
+    transferred = applyCall(transferred, { type: "bid", level: 2, strain: "D" });
+    transferred = applyCall(transferred, { type: "pass" });
+    transferred = applyCall(transferred, { type: "bid", level: 2, strain: "H" });
+    transferred = applyCall(transferred, { type: "pass" });
+    expect(chooseCall("N", cards("7S 5S AH QH 9H 8H 6H 4H 7D 3D KC 4C 2C"), transferred, NV)).toEqual({
+      type: "bid",
+      level: 3,
+      strain: "H",
+    });
+  });
+
+  it("leads a sequence rather than an unsupported ace", () => {
+    const hands = {
+      N: parseCards("2S 6S 7S 8H 9H TH JH QH KH AH 2C 3C 4C"),
+      E: parseCards("KS QS JS TS 9S 4H 3H 2H 5D 6D 7D 8D 9D"),
+      S: parseCards("8S 9S TH JH QH 5H 6H 7H AD KD QD JD TD"),
+      W: parseCards("AS 5S 4S 3S KH QH 7H 2H 8D 6D 4D 9C 5C"),
+    };
+    const state = startPlay({ level: 3, strain: "NT", declarer: "S", multiplier: 1 }, hands);
+    const lead = chooseCard(state);
+    expect(lead.suit).toBe("H");
+    expect(lead.rank).toBeGreaterThanOrEqual(12);
+  });
+
+  it("does not play the ace on partner's winning king", () => {
+    const hands = {
+      N: parseCards("KS 3S AC"),
+      E: parseCards("5S 3C"),
+      S: parseCards("AS 2S 4C"),
+      W: parseCards("4S 2C"),
+    };
+    let state = startPlay({ level: 3, strain: "NT", declarer: "S", multiplier: 1 }, hands);
+    state = applyPlay(state, parseCards("2C")[0]!);
+    state = applyPlay(state, parseCards("AC")[0]!);
+    state = applyPlay(state, parseCards("3C")[0]!);
+    state = applyPlay(state, parseCards("4C")[0]!);
+    state = applyPlay(state, parseCards("KS")[0]!);
+    state = applyPlay(state, parseCards("5S")[0]!);
+    expect(chooseCard(state)).toEqual({ suit: "S", rank: 2 });
+  });
+
+  it("avoids grand slams on ordinary deals", () => {
+    let grand = 0;
+    let games = 0;
+    let gamesMade = 0;
+    for (let seed = 1; seed <= 80; seed++) {
+      const dealer = (["N", "E", "S", "W"] as const)[(seed - 1) % 4]!;
+      const hands = dealHands(shuffle(createDeck(), seed * 17 + 3), dealer);
+      const outcome = playDeal(hands, dealer, NV);
+      if (!outcome.contract) continue;
+      if (outcome.contract.level >= 7) grand += 1;
+      const strain = outcome.contract.strain;
+      const gameLevel = strain === "C" || strain === "D" ? 5 : strain === "NT" ? 3 : 4;
+      if (outcome.contract.level >= gameLevel) {
+        games += 1;
+        if (outcome.score.made) gamesMade += 1;
+      }
+    }
+    expect(grand).toBe(0);
+    expect(games).toBeGreaterThan(10);
+    expect(gamesMade / games).toBeGreaterThan(0.35);
+  });
+
   it("finishes a rubber inside eighty deals", () => {
     for (const seed of [11, 29, 47]) {
       const { rubber, deals } = playRubber(seed, 80);
