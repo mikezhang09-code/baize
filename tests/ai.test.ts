@@ -267,6 +267,36 @@ describe("robot table", () => {
     expect(chooseCard(state)).toEqual({ suit: "H", rank: 12 });
   });
 
+  it("draws trumps from the top with nine of them, dropping a doubleton queen", () => {
+    const hands = {
+      N: parseCards("KS TS 9S AH KH JH TH 9H 4H QD TD AC 8C"),
+      E: parseCards("JS 8S 6S 5S 8H 2H KD 7D 4D 2D QC JC 4C"),
+      S: parseCards("AS 4S 2S 7H 5H 3H 9D 5D 3D KC 9C 6C 2C"),
+      W: parseCards("QS 7S 3S QH 6H AD JD 8D 6D TC 7C 5C 3C"),
+    };
+    let state = startPlay({ level: 2, strain: "H", declarer: "N", multiplier: 1 }, hands);
+    for (const code of "QC KC 3C AC AH 2H 3H 6H".split(" ")) state = applyPlay(state, parseCards(code)[0]!);
+    expect(chooseCard(state)).toEqual({ suit: "H", rank: 13 });
+    // Later in the deal as it was played, West plays the ace over dummy's spot card:
+    // no finesse is possible against the visible dummy.
+    state = startPlay({ level: 2, strain: "H", declarer: "N", multiplier: 1 }, hands);
+    const played = "QC KC 3C AC AH 2H 3H 6H 4H 8H 5H QH 5C 8C JC 2C 4C 6C 7C 9H KS 5S 2S 3S 9S 6S AS 7S 3D 6D TD KD 2D 5D";
+    for (const code of played.split(" ")) state = applyPlay(state, parseCards(code)[0]!);
+    expect(state.turn).toBe("W");
+    expect(chooseCard(state)).toEqual({ suit: "D", rank: 14 });
+  });
+
+  it("invites game after a 1NT response with sixteen to eighteen and a six-card major", () => {
+    let auction = createAuction("S");
+    for (const call of [{ type: "pass" }, { type: "pass" }, { type: "bid", level: 1, strain: "H" }, { type: "pass" }, { type: "bid", level: 1, strain: "NT" }, { type: "pass" }] as Call[]) {
+      auction = applyCall(auction, call);
+    }
+    expect(chooseCall("N", cards("KS TS 9S AH KH JH TH 9H 4H QD TD AC 8C"), auction, NV)).toEqual({ type: "bid", level: 3, strain: "H" });
+    auction = applyCall(auction, { type: "bid", level: 3, strain: "H" });
+    auction = applyCall(auction, { type: "pass" });
+    expect(chooseCall("S", cards("AS 4S 2S 7H 5H 3H 9D 5D 3D KC 9C 6C 2C"), auction, NV)).toEqual({ type: "bid", level: 4, strain: "H" });
+  });
+
   it("avoids grand slams on ordinary deals", () => {
     let grand = 0;
     let games = 0;

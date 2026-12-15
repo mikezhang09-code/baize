@@ -257,7 +257,13 @@ function openerRebid(ev: HandEval, open: BidEntry, response: BidEntry, auction: 
   if (response.level === 1 && response.strain === "NT") {
     if (ev.hcp >= 18 && ev.balanced) return orPass(exact(2, "NT", auction) ?? exact(3, "NT", auction));
     const own = open.strain as Suit;
-    if (open.strain !== "NT" && ev.len[own] >= 6) return orPass(cheapest(own, auction));
+    if (open.strain !== "NT" && ev.len[own] >= 6) {
+      // With a six-card suit: 2 of the suit is a minimum, 3 invites with 16–18, and 19+ bids game.
+      const major = own === "H" || own === "S";
+      if (ev.hcp >= 19) return orPass(major ? exact(4, own, auction) : exact(3, "NT", auction));
+      if (ev.hcp >= 16) return orPass(exact(3, own, auction) ?? cheapest(own, auction));
+      return orPass(cheapest(own, auction));
+    }
     return PASS;
   }
 
@@ -331,6 +337,15 @@ function responderRebid(ev: HandEval, ours: BidEntry[], auction: AuctionState): 
     return ev.hcp >= 7 ? orPass(exact(3, "NT", auction)) : PASS;
   }
   if (rebid.level === 3 && rebid.strain === "NT") return PASS;
+
+  // 1M–1NT–3M invites game: accept with a good 1NT response.
+  if (response.level === 1 && response.strain === "NT" && rebid.level === 3 && rebid.strain === open.strain && open.strain !== "NT") {
+    const suit = open.strain as Suit;
+    if (suit === "H" || suit === "S") {
+      return ev.hcp >= 9 || (ev.hcp >= 7 && ev.len[suit] >= 3) ? orPass(exact(4, suit, auction)) : PASS;
+    }
+    return ev.hcp >= 9 && ev.balanced ? orPass(exact(3, "NT", auction)) : PASS;
+  }
 
   if (rebid.strain === response.strain && response.strain !== "NT") {
     if (isGameLevel(rebid.level, rebid.strain)) return PASS;

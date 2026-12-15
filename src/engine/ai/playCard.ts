@@ -162,8 +162,18 @@ function chooseLead(state: PlayState, seatHand: Card[], otherHand: Card[]): Card
       if (myTrumps.length > 0 && outstanding > 0 && myTrumps.length + partnerTrumps.length >= outstanding) {
         const partnerHigher = partnerTrumps.some((card) => card.rank > highest(myTrumps).rank);
         const top = highest(myTrumps);
-        // Cash the ace, or a sequence. Otherwise lead low toward partner's honor.
+        // Cash the ace, or a sequence, or a top trump no opponent can beat. With nine
+        // trumps between the hands, play for the drop rather than finesse.
         if (!partnerHigher && (top.rank === 14 || sequenceTop(myTrumps))) return top;
+        const ourSide = sideOf(state.turn);
+        let ourPlayedTrumps = 0;
+        for (const trick of state.tricks) {
+          for (const play of trick.cards) if (play.card.suit === trump && sideOf(play.seat) === ourSide) ourPlayedTrumps += 1;
+        }
+        const fit = myTrumps.length + partnerTrumps.length + ourPlayedTrumps;
+        if (!partnerHigher && isMaster(state, top) && (fit >= 9 || !gapBelow(state, myTrumps))) {
+          return top;
+        }
         return lowest(myTrumps);
       }
     }
@@ -226,6 +236,22 @@ function unsafeWinner(state: PlayState, winner: Card, led: Suit): boolean {
  * Partner's honour lead is left alone: it is usually the top of a sequence.
  * Returns null when playing low is right.
  */
+/** True when no card still out in the suit ranks above this one. */
+function isMaster(state: PlayState, card: Card): boolean {
+  const known = knownRanks(state, card.suit);
+  for (let rank = card.rank + 1; rank <= 14; rank++) if (!known.has(rank)) return false;
+  return true;
+}
+
+/** True when an outstanding card sits between this player's top two cards in the suit (K J with the Q out). */
+function gapBelow(state: PlayState, cards: Card[]): boolean {
+  const sorted = [...cards].sort((a, b) => b.rank - a.rank);
+  if (sorted.length < 2) return false;
+  const known = knownRanks(state, sorted[0]!.suit);
+  for (let rank = sorted[1]!.rank + 1; rank < sorted[0]!.rank; rank++) if (!known.has(rank)) return true;
+  return false;
+}
+
 /** Seats that have already failed to follow the given suit, so hold none of it. */
 function knownVoid(state: PlayState, seat: Seat, suit: Suit): boolean {
   for (const trick of [...state.tricks, { cards: state.currentTrick }]) {
@@ -295,7 +321,10 @@ function thirdHandOverOpponent(state: PlayState, canBeat: Card[], winner: Card, 
   const above = mine.filter((card) => card.rank > threat);
   if (above.length === 0) return null;
   const top = above[0]!;
-  if (!found.seen) {
+  // A finesse only works against the second hand, so not when that hand is the visible dummy.
+  const second = state.currentTrick[1]?.seat;
+  const secondHidden = !(second === state.dummy && state.dummyVisible);
+  if (!found.seen && secondHidden) {
     const known = knownRanks(state, led);
     const below = mine.filter((card) => card.rank < threat);
     const finesse = below[below.length - 1];
