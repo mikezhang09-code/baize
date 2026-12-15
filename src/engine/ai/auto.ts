@@ -1,5 +1,5 @@
 import { chooseCall } from "./bid";
-import { chooseCard } from "./playCard";
+import { chooseCard, leadHint } from "./playCard";
 import { contractOf, createAuction, turnOf, applyCall } from "../auction";
 import { createDeck, dealHands, shuffle } from "../cards";
 import { applyPlay, declarerTrickCount, startPlay } from "../play";
@@ -41,10 +41,11 @@ export function playDeal(
     };
   }
   let play = startPlay(contract, hands);
+  const hint = leadHint(auction, play.openingLeader);
   guard = 0;
   while (!play.finished) {
     if (++guard > 60) throw new Error("play did not finish");
-    play = applyPlay(play, chooseCard(play));
+    play = applyPlay(play, chooseCard(play, play.tricks.length === 0 && play.currentTrick.length === 0 ? hint : null));
   }
   const score = scoreDeal({
     contract,

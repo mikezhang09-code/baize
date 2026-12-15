@@ -1,6 +1,6 @@
 import { tableAudio } from "../audio";
 import { chooseCall } from "../engine/ai/bid";
-import { chooseCard } from "../engine/ai/playCard";
+import { chooseCard, leadHint } from "../engine/ai/playCard";
 import { applyCall, contractOf, createAuction, isLegalCall, turnOf } from "../engine/auction";
 import { createDeck, dealHands, shuffle } from "../engine/cards";
 import { applyPlay, declarerTrickCount, legalPlays, startPlay } from "../engine/play";
@@ -453,7 +453,9 @@ function safeRobotCard(): Card | null {
   const legal = legalPlays(model.play);
   if (legal.length === 0) return null;
   try {
-    const card = chooseCard(model.play);
+    const opening = model.play.tricks.length === 0 && model.play.currentTrick.length === 0;
+    const hint = opening && model.auction ? leadHint(model.auction, model.play.openingLeader) : null;
+    const card = chooseCard(model.play, hint);
     if (legal.some((candidate) => candidate.suit === card.suit && candidate.rank === card.rank)) return card;
   } catch {
     /* The table must not freeze if the robot offers a card it cannot play. */

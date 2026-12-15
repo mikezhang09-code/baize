@@ -1,6 +1,44 @@
+import { bidHistory } from "../auction";
 import { partnerOf, sideOf } from "../cards";
 import { beats, legalPlays } from "../play";
-import type { Card, PlayState, Seat, Suit } from "../types";
+import type { AuctionState, Card, PlayState, Seat, Suit } from "../types";
+
+/** Switches for each technique, so each can be measured on its own. */
+export const PLAY_RULES = {
+  leadPartnerSuit: true,
+  secondHandRuff: true,
+  smartDiscard: true,
+  ruffInShortHand: true,
+  returnPartnerSuit: true,
+};
+
+/**
+ * The suit the opening leader's partner bid naturally, so the leader can lead it.
+ * Artificial bids (a strong 2♣ opening, Stayman and transfers over 1NT) do not count.
+ */
+export function leadHint(auction: AuctionState, leader: Seat): Suit | null {
+  const partner = partnerOf(leader);
+  const history = bidHistory(auction);
+  let hint: Suit | null = null;
+  history.forEach((entry, index) => {
+    if (entry.seat !== partner || entry.strain === "NT") return;
+    if (index === 0 && entry.level === 2 && entry.strain === "C") return;
+    const before = history[index - 1];
+    if (before && before.seat === partnerOf(partner) && before.level === 1 && before.strain === "NT" && entry.level === 2 && entry.strain !== "S") return;
+    hint = entry.strain as Suit;
+  });
+  return hint;
+}
+
+/** The card to lead in partner's suit: the ace against a suit contract, top of a sequence or a doubleton, low from an honour, high from small cards. */
+function leadInPartnersSuit(cards: Card[], trump: Suit | null): Card {
+  if (trump && cards.some((card) => card.rank === 14)) return highest(cards);
+  const top = sequenceTop(cards);
+  if (top) return top;
+  if (cards.length <= 2) return highest(cards);
+  if (cards.some((card) => card.rank >= 11)) return lowest(cards);
+  return highest(cards);
+}
 
 function lowest(cards: Card[]): Card {
   return [...cards].sort((a, b) => a.rank - b.rank || a.suit.localeCompare(b.suit))[0]!;
@@ -154,6 +192,10 @@ function chooseLead(state: PlayState, seatHand: Card[], otherHand: Card[]): Card
 
   if (declarerSide && !opening) {
     const played = playedCards(state);
+    if (trump && PLAY_RULES.ruffInShortHand) {
+      const ruff = ruffInShortHand(state, seatHand, otherHand, trump);
+      if (ruff) return ruff;
+    }
     if (trump) {
       const myTrumps = ofSuit(seatHand, trump);
       const partnerTrumps = ofSuit(otherHand, trump);
@@ -197,11 +239,98 @@ function chooseLead(state: PlayState, seatHand: Card[], otherHand: Card[]): Card
       if (top && top.rank >= 13) return top;
     }
     const back = partnerOpeningLead(state);
-    if (back && back !== trump && ofSuit(seatHand, back).length > 0) return lowest(ofSuit(seatHand, back));
+    if (back && back !== trump && ofSuit(seatHand, back).length > 0) {
+      const cards = ofSuit(seatHand, back);
+      // Return the top of a remaining doubleton, low from three or more.
+      if (PLAY_RULES.returnPartnerSuit && cards.length === 2) return highest(cards);
+      return lowest(cards);
+    }
     return defenseLead(seatHand, trump) ?? lowest(legal);
   }
 
   return declarerFallback(seatHand, otherHand, trump, legal);
+}
+
+/**
+ * Ruff losers in the hand with fewer trumps before drawing trumps: lead a losing card
+ * in a suit the other hand is void in, when that hand has trumps to spare.
+ */
+function ruffInShortHand(state: PlayState, mine: Card[], other: Card[], trump: Suit): Card | null {
+  const myTrumps = ofSuit(mine, trump).length;
+  const otherTrumps = ofSuit(other, trump).length;
+  if (otherTrumps === 0 || otherTrumps >= myTrumps) return null;
+  for (const suit of ["S", "H", "D", "C"] as Suit[]) {
+    if (suit === trump || ofSuit(other, suit).length > 0) continue;
+    const cards = ofSuit(mine, suit);
+    const losers = cards.filter((card) => !isMaster(state, card));
+    if (losers.length === 0) continue;
+    return lowest(losers);
+  }
+  return null;
+}
+
+/**
+ * A discard that costs least: not a winner, not a guard for an honour, and for a defender
+ * not a card needed to keep length with the visible dummy. Declarer shortens a suit to make a void.
+ */
+function bestDiscard(state: PlayState, legal: Card[]): Card {
+  const trump = state.trump;
+  const hand = state.hands[state.turn];
+  const nonTrump = legal.filter((card) => card.suit !== trump);
+  const pool = nonTrump.length ? nonTrump : legal;
+  const declarerSide = sideOf(state.turn) === sideOf(state.contract.declarer);
+  const watch = declarerSide ? null : state.dummyVisible ? state.hands[state.dummy] : null;
+  let best = pool[0]!;
+  let bestScore = Infinity;
+  for (const suit of ["S", "H", "D", "C"] as Suit[]) {
+    const inSuit = pool.filter((card) => card.suit === suit);
+    if (inSuit.length === 0) continue;
+    const candidate = lowest(inSuit);
+    const held = ofSuit(hand, suit).sort((a, b) => b.rank - a.rank);
+    let score = candidate.rank;
+    if (isMaster(state, candidate)) score += 100;
+    const guardNeed: Record<number, number> = { 13: 2, 12: 3, 11: 4 };
+    for (const card of held) {
+      const need = guardNeed[card.rank];
+      if (need && !isMaster(state, card) && held.length <= need) score += 40;
+    }
+    if (watch) {
+      const dummyLength = ofSuit(watch, suit).length;
+      if (dummyLength >= held.length && dummyLength >= 3) score += 30;
+    }
+    if (declarerSide && trump) score -= (5 - held.length) * 3;
+    if (score < bestScore) {
+      bestScore = score;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/** Follow with the lowest card, or discard well when void. */
+function lowOrDiscard(state: PlayState, legal: Card[], led: Suit): Card {
+  if (legal.some((card) => card.suit === led) || !PLAY_RULES.smartDiscard) return lowest(legal);
+  return bestDiscard(state, legal);
+}
+
+/**
+ * A defender in second seat who is void ruffs when partner cannot hold a card that beats
+ * the one led, using a trump high enough not to be overruffed by a visible dummy in third seat.
+ */
+function secondHandRuff(state: PlayState, legal: Card[], ledCard: Card, led: Suit): Card | null {
+  const trump = state.trump;
+  if (!trump || led === trump || legal.some((card) => card.suit === led)) return null;
+  const trumps = ofSuit(legal, trump).sort((a, b) => a.rank - b.rank);
+  if (trumps.length === 0) return null;
+  const known = knownRanks(state, led);
+  for (let rank = ledCard.rank + 1; rank <= 14; rank++) if (!known.has(rank)) return null;
+  const third = nextSeat(state.turn);
+  let floor = 0;
+  if (third === state.dummy && state.dummyVisible && ofSuit(state.hands[third], led).length === 0) {
+    const dummyTrumps = ofSuit(state.hands[third], trump);
+    if (dummyTrumps.length) floor = highest(dummyTrumps).rank;
+  }
+  return trumps.find((card) => card.rank > floor) ?? null;
 }
 
 function shouldHoldUp(state: PlayState, legal: Card[], led: Suit): boolean {
@@ -412,22 +541,26 @@ function chooseFollow(state: PlayState, legal: Card[]): Card {
   const canBeat = legal.filter((card) => beats(card, winner.card, led, trump));
 
   // Do not play the ace on partner's king when the king is already the highest card out.
-  if (partnerWinning && declarerSide && !unsafeWinner(state, winner.card, led)) return lowestNoRuff(legal, led, trump);
+  if (partnerWinning && declarerSide && !unsafeWinner(state, winner.card, led)) return noRuffOrDiscard(state, legal, led);
   if (partnerWinning && !declarerSide) {
     // Third hand high: partner led a spot card and the last hand may still beat it.
     if (trick.length === 2) {
       const high = thirdHandHigh(state, legal, winner.card, led);
       if (high) return high;
     }
-    return lowestNoRuff(legal, led, trump);
+    return noRuffOrDiscard(state, legal, led);
   }
-  if (lastToPlay) return canBeat.length ? cheapestWinner(canBeat, led, trump, winner.card) : lowest(legal);
+  if (lastToPlay) return canBeat.length ? cheapestWinner(canBeat, led, trump, winner.card) : lowOrDiscard(state, legal, led);
   if (trick.length === 2 && canBeat.length) {
     return thirdHandOverOpponent(state, canBeat, winner.card, led) ?? cheapestWinner(canBeat, led, trump, winner.card);
   }
   if (trick.length === 1 && !declarerSide) {
+    if (PLAY_RULES.secondHandRuff) {
+      const ruff = secondHandRuff(state, legal, winner.card, led);
+      if (ruff) return ruff;
+    }
     const win = secondHandWin(state, legal, winner.card, led);
-    return win ?? lowest(legal);
+    return win ?? lowOrDiscard(state, legal, led);
   }
 
   if (declarerSide && trick.length === 1 && shouldHoldUp(state, legal, led)) return lowest(legal);
@@ -436,7 +569,14 @@ function chooseFollow(state: PlayState, legal: Card[]): Card {
     const honorLead = winner.card.rank >= 12;
     if (cheap.suit === trump || cheap.rank <= winner.card.rank + 2 || (honorLead && cheap.rank >= 13)) return cheap;
   }
-  return lowest(legal);
+  return lowOrDiscard(state, legal, led);
+}
+
+/** Partner is winning: follow low, and never trump it when a discard is possible. */
+function noRuffOrDiscard(state: PlayState, legal: Card[], led: Suit): Card {
+  if (legal.some((card) => card.suit === led) || !PLAY_RULES.smartDiscard) return lowestNoRuff(legal, led, state.trump);
+  const discards = legal.filter((card) => card.suit !== state.trump);
+  return discards.length ? bestDiscard(state, discards) : lowest(legal);
 }
 
 /**
@@ -470,7 +610,9 @@ function chooseCardUnchecked(state: PlayState, legal: Card[], partnerSuitHint: S
   if (state.currentTrick.length === 0) {
     if (!onDeclarerSide && partnerSuitHint) {
       const hinted = legal.filter((card) => card.suit === partnerSuitHint);
-      if (hinted.length && state.tricks.length === 0) return lowest(hinted);
+      if (hinted.length && state.tricks.length === 0) {
+        return PLAY_RULES.leadPartnerSuit ? leadInPartnersSuit(hinted, state.trump) : lowest(hinted);
+      }
     }
     const seatHand = state.hands[seat];
     return chooseLead(state, seatHand, otherHand);

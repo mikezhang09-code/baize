@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chooseCall } from "../src/engine/ai/bid";
-import { chooseCard } from "../src/engine/ai/playCard";
+import { chooseCard, leadHint } from "../src/engine/ai/playCard";
 import { playDeal, playRubber } from "../src/engine/ai/auto";
 import { applyCall, createAuction } from "../src/engine/auction";
 import { createDeck, dealHands, parseCards, shuffle } from "../src/engine/cards";
@@ -337,6 +337,42 @@ describe("robot table", () => {
     // Short in diamonds but only two clubs: overcall the spades instead of doubling.
     expect(chooseCall("N", cards("AS KS 9S 7S 3S KH QH 8H 4H 6D 4D JC 9C"), auction, NV).type).not.toBe("double");
     expect(chooseCall("N", cards("AS KS 9S 7S KH QH 8H 4H 6D JC 9C 5C 2C"), auction, NV)).toEqual({ type: "double" });
+  });
+
+  it("leads partner's overcalled suit with the standard card", () => {
+    let auction = createAuction("N");
+    for (const call of [
+      { type: "bid", level: 1, strain: "H" }, { type: "bid", level: 1, strain: "S" }, { type: "bid", level: 2, strain: "H" },
+      { type: "pass" }, { type: "bid", level: 4, strain: "H" }, { type: "pass" }, { type: "pass" }, { type: "pass" },
+    ] as Call[]) auction = applyCall(auction, call);
+    expect(leadHint(auction, "E")).toBeNull();
+    expect(leadHint(auction, "W")).toBe("S");
+    const hands = {
+      N: parseCards("AS 2S KH QH TH 9H 8H KD QD JD AC 3C 2C"),
+      E: parseCards("KS QS JS 9S 8S AH 7H AD 8D 7D KC QC 4C"),
+      S: parseCards("6S 5S 4S JH 6H 5H 4H TD 9D 6D JC TC 9C"),
+      W: parseCards("TS 7S 3S 3H 2H 5D 4D 3D 2D 8C 7C 6C 5C"),
+    };
+    const state = startPlay({ level: 4, strain: "H", declarer: "N", multiplier: 1 }, hands);
+    expect(state.turn).toBe("E");
+    // Against a suit contract, lead the ace of partner's suit rather than underlead it.
+    expect(chooseCard(state, "D")).toEqual({ suit: "D", rank: 14 });
+    // From three small cards in partner's suit, lead the top one.
+    expect(chooseCard({ ...state, turn: "W" as Seat }, "S")).toEqual({ suit: "S", rank: 10 });
+  });
+
+  it("ruffs a loser in the hand with fewer trumps before drawing trumps", () => {
+    const hands = {
+      S: parseCards("AS KS QS JS 9S AH 8H 7H 2H AD 3D AC 2C"),
+      N: parseCards("8S 7S 6S KD QD JD 9D 8D KC QC JC 4C 3C"),
+      W: parseCards("TS 5S KH QH JH TH TD 7D 6D TC 9C 8C 7C"),
+      E: parseCards("4S 3S 2S 9H 6H 5H 4H 3H 5D 4D 2D 6C 5C"),
+    };
+    let state = startPlay({ level: 4, strain: "S", declarer: "S", multiplier: 1 }, hands);
+    for (const code of "KH 3C 3H AH".split(" ")) state = applyPlay(state, parseCards(code)[0]!);
+    expect(state.turn).toBe("S");
+    // Dummy is void in hearts with three trumps: lead a losing heart to ruff, not the A♠.
+    expect(chooseCard(state)).toEqual({ suit: "H", rank: 2 });
   });
 
   it("does not finesse against a player who has shown out", () => {
