@@ -508,9 +508,10 @@ function chooseHumanCard(key: string): void {
 function commitCard(card: Card): void {
   if (!model.play) return;
   const before = model.play.tricks.length;
+  const position = model.play.currentTrick.length;
   model.play = applyPlay(model.play, card);
   model.selected = null;
-  tableAudio.snap();
+  tableAudio.snap(position);
   if (model.play.tricks.length > before) {
     model.phase = "resolve";
     paint();

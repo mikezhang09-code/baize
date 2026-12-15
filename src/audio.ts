@@ -1,5 +1,8 @@
 import type { Call } from "./engine/types";
 
+/** C major pentatonic, C6–E7: any order of these notes stays in tune. */
+const PLAY_NOTES = [1046.5, 1174.66, 1318.51, 1567.98, 1760, 2093, 2349.32, 2637.02];
+
 /**
  * Original table sound, synthesized in the browser.
  * No recorded samples: a cloth-room hush, paper snaps for cards,
@@ -50,12 +53,16 @@ export class TableAudio {
     this.noiseBurst(this.ensure().currentTime, 0.03, 2200, 0.05);
   }
 
-  snap(): void {
-    const ctx = this.ensure();
-    const now = ctx.currentTime;
-    const center = 1500 + Math.random() * 1400;
-    this.noiseBurst(now, 0.07, center, 0.22);
-    this.tone(now, 110 + Math.random() * 40, 0.05, "sine", 0.05);
+  /**
+   * A card hitting the table: a light, high paper flick plus a short
+   * bright pluck. `position` is the card's place in the trick (0–3), so
+   * the four plays of a trick climb a little pentatonic arpeggio.
+   */
+  snap(position = 0): void {
+    const now = this.ensure().currentTime;
+    this.noiseBurst(now, 0.04, 3200 + Math.random() * 1600, 0.14);
+    const step = Math.min(Math.max(position, 0), 3) * 2 + (Math.random() < 0.5 ? 0 : 1);
+    this.pluck(now + 0.004, PLAY_NOTES[step], 0.18, 0.05);
   }
 
   call(call: Call): void {
@@ -80,8 +87,9 @@ export class TableAudio {
 
   gather(): void {
     const now = this.ensure().currentTime;
-    this.tone(now, 180, 0.08, "sine", 0.05);
-    this.noiseBurst(now + 0.05, 0.06, 600, 0.08);
+    this.noiseBurst(now, 0.06, 2400, 0.07);
+    this.pluck(now + 0.03, 1567.98, 0.14, 0.035);
+    this.pluck(now + 0.1, 2093, 0.22, 0.04);
   }
 
   made(game: boolean, slam: boolean): void {
@@ -185,6 +193,32 @@ export class TableAudio {
     }
     this.rustle = buffer;
     return buffer;
+  }
+
+  /** A quick, bright plucked note that lilts up into pitch. */
+  private pluck(when: number, freq: number, duration: number, level: number): void {
+    const ctx = this.ensure();
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, when);
+    gain.gain.exponentialRampToValueAtTime(level, when + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, when + duration);
+    gain.connect(this.master!);
+    const partials: Array<[OscillatorType, number, number]> = [
+      ["triangle", 1, 1],
+      ["sine", 2, 0.3],
+    ];
+    for (const [type, ratio, mix] of partials) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq * ratio * 0.94, when);
+      osc.frequency.exponentialRampToValueAtTime(freq * ratio, when + 0.025);
+      const blend = ctx.createGain();
+      blend.gain.value = mix;
+      osc.connect(blend);
+      blend.connect(gain);
+      osc.start(when);
+      osc.stop(when + duration + 0.02);
+    }
   }
 
   private tone(
