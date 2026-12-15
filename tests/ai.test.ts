@@ -312,6 +312,26 @@ describe("robot table", () => {
     expect(chooseCard(state)).toEqual({ suit: "C", rank: 13 });
   });
 
+  it("forces the missing ace with an honour in third seat, and wins second hand when partner cannot", () => {
+    const hands = {
+      N: parseCards("AS JS KH QH TH KD JD 8D 4D AC QC 9C 2C"),
+      E: parseCards("TS 8S 5S 4S AH 4H AD 9D 7D 3D 2D TC 5C"),
+      S: parseCards("KS 9S 3S 6H 5H 3H 2H TD 5D KC 8C 7C 3C"),
+      W: parseCards("QS 7S 6S 2S JH 9H 8H 7H QD 6D JC 6C 4C"),
+    };
+    const after = (codes: string) => {
+      let state = startPlay({ level: 3, strain: "NT", declarer: "N", multiplier: 1 }, hands);
+      for (const code of codes.split(" ")) state = applyPlay(state, parseCards(code)[0]!);
+      return state;
+    };
+    const start = "4S 3S QS AS JS 5S 9S 2S AC 5C 3C 4C QC TC 7C 6C 2C 2D 8C JC 6S 4D 8S KS 5D 6D";
+    // North holds K J 8 of diamonds with the A, Q and 9 out: the J, not the 8.
+    expect(chooseCard(after(start))).toEqual({ suit: "D", rank: 11 });
+    // Every diamond but East's A 7 is gone, so East takes North's J with the ace.
+    const later = `${start} 8D 9D TS 2H 7S 9C 3D TD QD KD KH 4H 3H 7H JD`;
+    expect(chooseCard(after(later))).toEqual({ suit: "D", rank: 14 });
+  });
+
   it("avoids grand slams on ordinary deals", () => {
     let grand = 0;
     let games = 0;

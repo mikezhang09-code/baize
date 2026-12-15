@@ -319,7 +319,21 @@ function thirdHandOverOpponent(state: PlayState, canBeat: Card[], winner: Card, 
   if (!found || found.rank < winner.rank) return null;
   const threat = found.rank;
   const above = mine.filter((card) => card.rank > threat);
-  if (above.length === 0) return null;
+  const own = ofSuit(state.hands[state.turn], led);
+  if (above.length === 0) {
+    // The visible dummy beats anything we hold: keep the high cards.
+    if (found.seen) return lowest(own);
+    // The hidden fourth hand may hold the top card. Declarer plays high enough to make it
+    // spend that card (the J from K J 8 with the A and Q out), not a spot card it can beat cheaply.
+    if (sideOf(state.turn) !== sideOf(state.contract.declarer)) return null;
+    const known = knownRanks(state, led);
+    const forcing = mine.find((card) => {
+      let unseen = 0;
+      for (let rank = card.rank + 1; rank <= 14; rank++) if (!known.has(rank)) unseen += 1;
+      return unseen <= 2;
+    });
+    return forcing ? lowestOfSequence(forcing, own, state, winner.rank) : null;
+  }
   const top = above[0]!;
   // A finesse only works against the second hand, so not when that hand is the visible dummy.
   const second = state.currentTrick[1]?.seat;
@@ -353,6 +367,26 @@ function lowestOfSequence(card: Card, mine: Card[], state: PlayState, floor: num
   return best;
 }
 
+/**
+ * Second hand low, unless partner cannot hold a card that beats the one led: then the
+ * trick goes to the other side unless we take it now (A from A 7 when the J is led
+ * and every other diamond is gone).
+ */
+function secondHandWin(state: PlayState, legal: Card[], ledCard: Card, led: Suit): Card | null {
+  const mine = ofSuit(legal, led).filter((card) => card.rank > ledCard.rank).sort((a, b) => a.rank - b.rank);
+  if (mine.length === 0) return null;
+  const known = knownRanks(state, led);
+  for (let rank = ledCard.rank + 1; rank <= 14; rank++) if (!known.has(rank)) return null; // partner may win it
+  const third = nextSeat(state.turn);
+  let floor = ledCard.rank;
+  if (third === state.dummy && state.dummyVisible) {
+    const dummyCards = ofSuit(state.hands[state.dummy], led);
+    if (dummyCards.length) floor = Math.max(floor, highest(dummyCards).rank);
+  }
+  const pick = mine.find((card) => card.rank > floor);
+  return pick ? lowestOfSequence(pick, ofSuit(state.hands[state.turn], led), state, floor) : null;
+}
+
 function nextSeat(seat: Seat): Seat {
   return ({ N: "E", E: "S", S: "W", W: "N" } as const)[seat];
 }
@@ -384,7 +418,10 @@ function chooseFollow(state: PlayState, legal: Card[]): Card {
   if (trick.length === 2 && canBeat.length) {
     return thirdHandOverOpponent(state, canBeat, winner.card, led) ?? cheapestWinner(canBeat, led, trump, winner.card);
   }
-  if (trick.length === 1 && !declarerSide) return lowest(legal);
+  if (trick.length === 1 && !declarerSide) {
+    const win = secondHandWin(state, legal, winner.card, led);
+    return win ?? lowest(legal);
+  }
 
   if (declarerSide && trick.length === 1 && shouldHoldUp(state, legal, led)) return lowest(legal);
   if (declarerSide && canBeat.length) {
