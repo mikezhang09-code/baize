@@ -64,10 +64,17 @@ function auctionTable(auction: AuctionState): string {
     while (row.length < 4) row.push("");
     rows.push(row);
   }
+  const sequence = auction.calls.map(
+    (entry, index) => `${index + 1}. ${SEAT_NAME[entry.seat]}: ${describeCall(entry.call)}${entry.seat === "S" ? " *" : ""}`,
+  );
   return [
     "| West | North | East | South |",
     "| --- | --- | --- | --- |",
     ...rows.map((cells) => `| ${cells.join(" | ")} |`),
+    "",
+    "Call by call:",
+    "",
+    ...sequence,
   ].join("\n");
 }
 
@@ -82,11 +89,14 @@ function playTable(play: PlayState): string {
     const cells = trick.cards.map(
       (played) => `${played.seat} ${formatCard(played.card)}${humanPlays(play, played.seat) ? " *" : ""}`,
     );
-    return `| ${index + 1} | ${cells.join(" | ")} | ${trick.winner} | ${declarerTricks}–${defenderTricks} |`;
+    const leader = trick.cards[0]?.seat;
+    return `| ${index + 1} | ${leader ? SEAT_NAME[leader] : ""} | ${cells.join(" | ")} | ${SEAT_NAME[trick.winner]} | ${declarerTricks}–${defenderTricks} |`;
   });
   return [
-    "| Trick | Lead | 2nd | 3rd | 4th | Won by | Declarer–defence |",
-    "| --- | --- | --- | --- | --- | --- | --- |",
+    "Each row lists the cards in the order they were played. The winner of a trick leads the next one.",
+    "",
+    "| Trick | Led by | 1st card | 2nd card | 3rd card | 4th card | Won by | Declarer–defence |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows,
   ].join("\n");
 }

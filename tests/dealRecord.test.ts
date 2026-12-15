@@ -22,11 +22,16 @@ describe("deal record", () => {
     expect(text).toContain("## Bidding");
     expect(text).toContain("## Play");
     expect(text).toContain(outcome.score.resultText);
-    const bidRows = text.split("## Bidding")[1]!.split("## Play")[0]!.split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| West") && !line.startsWith("| ---"));
+    const bidRows = text.split("## Bidding")[1]!.split("Call by call:")[0]!.split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| West") && !line.startsWith("| ---"));
     const calls = bidRows.flatMap((line) => line.split("|").slice(1, -1).map((cell) => cell.trim()).filter(Boolean));
     expect(calls).toHaveLength(outcome.auction.calls.length);
     const trickRows = text.split("## Play")[1]!.split("\n").filter((line) => /^\| \d+ \|/.test(line));
     expect(trickRows).toHaveLength(13);
+    const steps = text.split("Call by call:")[1]!.split("## Play")[0]!.split("\n").filter((line) => /^\d+\. /.test(line));
+    expect(steps).toHaveLength(outcome.auction.calls.length);
+    const first = outcome.play!.tricks[0]!;
+    const seatName = { N: "North", E: "East", S: "South", W: "West" } as const;
+    expect(trickRows[0]).toMatch(new RegExp(`^\\| 1 \\| ${seatName[first.cards[0]!.seat]} \\|`));
     const spades = text.split("```")[1]!.match(/♠/g) ?? [];
     expect(spades).toHaveLength(4);
   });
