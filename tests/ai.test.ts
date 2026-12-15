@@ -297,6 +297,48 @@ describe("robot table", () => {
     expect(chooseCall("S", cards("AS 4S 2S 7H 5H 3H 9D 5D 3D KC 9C 6C 2C"), auction, NV)).toEqual({ type: "bid", level: 4, strain: "H" });
   });
 
+  it("follows SAYC ranges for responder's second bid", () => {
+    const after = (dealer: Seat, calls: string[]) => {
+      let auction = createAuction(dealer);
+      for (const text of calls) {
+        const call: Call = text === "p" ? { type: "pass" } : { type: "bid", level: +text[0]!, strain: text.slice(1) as Call extends { strain: infer S } ? S : never };
+        auction = applyCall(auction, call);
+      }
+      return auction;
+    };
+    // Deal 3: 1♠–2♣–3♣ with 12 points and no diamond guard. Five clubs and 3NT both fail, so pass.
+    const north = cards("KS 6S KH QH TH 6H JD 5D QC JC TC 8C 2C");
+    expect(chooseCall("N", north, after("S", ["1S", "p", "2C", "p", "3C", "p"]), NV)).toEqual({ type: "pass" });
+    // 1♦–1♠–1NT: thirteen points bid game, eleven invites with 2NT.
+    const auction = after("N", ["1D", "p", "1S", "p", "1NT", "p"]);
+    expect(chooseCall("S", cards("KS QS 7S 4S AH 8H 3H KD 9D 4D QC 7C 2C"), auction, NV)).toEqual({ type: "bid", level: 3, strain: "NT" });
+    expect(chooseCall("S", cards("KS QS 7S 4S AH 8H 3H 5D 9D 4D QC 7C 2C"), auction, NV)).toEqual({ type: "bid", level: 2, strain: "NT" });
+    // 1NT–2♦–2♥ with exactly five hearts and game values: offer 3NT, and opener with three hearts picks 4♥.
+    const transfer = after("N", ["1NT", "p", "2D", "p", "2H", "p"]);
+    expect(chooseCall("S", cards("9S 4S KH JH 8H 6H 3H AD 7D 4D QC 8C 5C"), transfer, NV)).toEqual({ type: "bid", level: 3, strain: "NT" });
+    const backToOpener = after("N", ["1NT", "p", "2D", "p", "2H", "p", "3NT", "p"]);
+    expect(chooseCall("N", cards("AS KS 4S QH 9H 2H KD QD 5D 3D AC 7C 2C"), backToOpener, NV)).toEqual({ type: "bid", level: 4, strain: "H" });
+  });
+
+  it("needs seventeen for a reverse and keeps a two-over-one response alive", () => {
+    const auction = (calls: Call[]) => calls.reduce(applyCall, createAuction("N"));
+    const oneD1S: Call[] = [{ type: "bid", level: 1, strain: "D" }, { type: "pass" }, { type: "bid", level: 1, strain: "S" }, { type: "pass" }];
+    // 14 points with four hearts and five diamonds: no 2♥ reverse, rebid the diamonds.
+    expect(chooseCall("N", cards("7S 3S AH KH 8H 4H KD QD 9D 6D 2D 9C 5C"), auction(oneD1S), NV)).toEqual({ type: "bid", level: 2, strain: "D" });
+    // 18 points: the reverse is fine.
+    expect(chooseCall("N", cards("7S 3S AH KH QH 4H AD QD 9D 6D 2D KC 5C"), auction(oneD1S), NV)).toEqual({ type: "bid", level: 2, strain: "H" });
+    // 1♠–2♣ forces one round, so a balanced minimum rebids 2NT rather than passing.
+    const twoOverOne: Call[] = [{ type: "bid", level: 1, strain: "S" }, { type: "pass" }, { type: "bid", level: 2, strain: "C" }, { type: "pass" }];
+    expect(chooseCall("N", cards("AS QS 8S 5S 2S KH 7H 3H QD 9D 4D JC 6C"), auction(twoOverOne), NV)).toEqual({ type: "bid", level: 2, strain: "NT" });
+  });
+
+  it("makes a takeout double only with support for the other suits", () => {
+    let auction = applyCall(createAuction("W"), { type: "bid", level: 1, strain: "D" });
+    // Short in diamonds but only two clubs: overcall the spades instead of doubling.
+    expect(chooseCall("N", cards("AS KS 9S 7S 3S KH QH 8H 4H 6D 4D JC 9C"), auction, NV).type).not.toBe("double");
+    expect(chooseCall("N", cards("AS KS 9S 7S KH QH 8H 4H 6D JC 9C 5C 2C"), auction, NV)).toEqual({ type: "double" });
+  });
+
   it("does not finesse against a player who has shown out", () => {
     const hands = {
       N: parseCards("AS JS KH QH TH KD JD 8D 4D AC QC 9C 2C"),

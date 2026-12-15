@@ -1,5 +1,6 @@
 import {
   bidHistory,
+  bidIndex,
   gameLevel,
   isGameLevel,
   isLegalCall,
@@ -31,6 +32,46 @@ function exact(level: number, strain: Strain, auction: AuctionState): Call | nul
 
 function orPass(call: Call | null): Call {
   return call ?? PASS;
+}
+
+const RANK_OF: Record<Suit, number> = { C: 0, D: 1, H: 2, S: 3 };
+const ALL_SUITS: Suit[] = ["S", "H", "D", "C"];
+
+function isMajor(strain: Strain): boolean {
+  return strain === "H" || strain === "S";
+}
+
+/** A guard in a suit for notrump: A, Kx, Qxx or Jxxx. */
+function stopper(ev: HandEval, suit: Suit): boolean {
+  const ranks = ev.ranks[suit];
+  const n = ev.len[suit];
+  return ranks.includes(14) || (ranks.includes(13) && n >= 2) || (ranks.includes(12) && n >= 3) || (ranks.includes(11) && n >= 4);
+}
+
+/** Suits nobody on our side has bid, which need a guard before we play notrump. */
+function unbidSuits(ours: BidEntry[]): Suit[] {
+  const bid = new Set(ours.map((entry) => entry.strain));
+  return ALL_SUITS.filter((suit) => !bid.has(suit));
+}
+
+/** A new suit at the two level ranking above opener's first suit: SAYC wants 17+ for it. */
+function isReverse(open: Strain, call: Call | null): boolean {
+  return (
+    !!call &&
+    call.type === "bid" &&
+    call.level === 2 &&
+    open !== "NT" &&
+    call.strain !== "NT" &&
+    call.strain !== open &&
+    RANK_OF[call.strain as Suit] > RANK_OF[open as Suit]
+  );
+}
+
+/** Game for responder once both hands are known to hold enough: a major fit, a long major of our own, else 3NT. */
+function responderGame(ev: HandEval, auction: AuctionState, fit: Suit | null, own: Suit): Call | null {
+  if (fit && isMajor(fit)) return exact(4, fit, auction);
+  if (isMajor(own) && ev.len[own] >= 6) return exact(4, own, auction);
+  return exact(3, "NT", auction) ?? (fit ? exact(gameLevel(fit), fit, auction) : null);
 }
 
 /**
@@ -264,6 +305,11 @@ function openerRebid(ev: HandEval, open: BidEntry, response: BidEntry, auction: 
       if (ev.hcp >= 16) return orPass(exact(3, own, auction) ?? cheapest(own, auction));
       return orPass(cheapest(own, auction));
     }
+    if (open.strain !== "NT" && !ev.balanced) {
+      const second = ALL_SUITS.find((suit) => suit !== open.strain && ev.len[suit] >= 4);
+      const call = second ? cheapest(second, auction) : null;
+      if (call && call.type === "bid" && call.level === 2 && (!isReverse(open.strain, call) || ev.hcp >= 17)) return call;
+    }
     return PASS;
   }
 
@@ -272,7 +318,9 @@ function openerRebid(ev: HandEval, open: BidEntry, response: BidEntry, auction: 
     if (ev.len[shown] >= 4) {
       // A two-over-one shows about 10 points, not a force to game by itself.
       if (response.level >= 2) {
-        return ev.hcp >= 15 ? orPass(gameBid(ev, shown, auction)) : orPass(exact(3, shown, auction));
+        // A two-over-one promises about 10. Game in a major needs 15; five of a minor needs a real extra.
+        const needed = isMajor(shown) ? 15 : 18;
+        return ev.hcp >= needed ? orPass(gameBid(ev, shown, auction)) : orPass(exact(3, shown, auction));
       }
       if (ev.hcp >= 18) return orPass(gameBid(ev, shown, auction));
       if (ev.hcp >= 16) return orPass(exact(3, shown, auction));
@@ -284,17 +332,29 @@ function openerRebid(ev: HandEval, open: BidEntry, response: BidEntry, auction: 
     return orPass(exact(2, "NT", auction));
   }
   if (open.strain !== "NT" && ev.len[open.strain as Suit] >= 6) {
+    // 16–18 with a six-card suit jumps to three; a minimum rebids it at the cheapest level.
+    if (ev.hcp >= 16 && response.level === 1) {
+      const jump = exact(3, open.strain, auction);
+      if (jump) return jump;
+    }
     return orPass(cheapest(open.strain, auction));
   }
-  const second = (["S", "H", "D", "C"] as Suit[]).find(
-    (suit) => suit !== open.strain && ev.len[suit] >= 4,
-  );
+  const second = ALL_SUITS.find((suit) => suit !== open.strain && ev.len[suit] >= 4);
   if (second && ev.hcp >= 12) {
     const call = cheapest(second, auction);
-    if (call && call.type === "bid" && call.level <= 2) return call;
+    const balancedMinimum = ev.balanced && ev.hcp <= 14 && response.level === 1 && call?.type === "bid" && call.level >= 2;
+    const reverseTooWeak = isReverse(open.strain, call) && ev.hcp < 17;
+    if (call && call.type === "bid" && call.level <= 2 && !balancedMinimum && !reverseTooWeak) return call;
+  }
+  // An unbalanced minimum with nothing else to show rebids a five-card suit.
+  if (!ev.balanced && open.strain !== "NT" && ev.len[open.strain as Suit] >= 5) {
+    const again = cheapest(open.strain, auction);
+    if (again && again.type === "bid" && again.level <= 2) return again;
   }
   if (response.level === 1) return orPass(exact(1, "NT", auction) ?? exact(2, "NT", auction));
-  return PASS;
+  // A two-over-one is forcing: never pass it.
+  if (ev.balanced) return orPass(exact(2, "NT", auction) ?? exact(3, "NT", auction));
+  return orPass(cheapest(open.strain, auction));
 }
 
 function responderRebid(ev: HandEval, ours: BidEntry[], auction: AuctionState): Call {
@@ -322,19 +382,37 @@ function responderRebid(ev: HandEval, ours: BidEntry[], auction: AuctionState): 
     return PASS;
   }
 
-  if (open.level === 1 && open.strain === "NT" && response.level === 2 && response.strain === "D" && rebid.strain === "H") {
-    if (ev.hcp >= 10) return orPass(exact(4, "H", auction));
-    if (ev.hcp >= 8) return orPass(exact(3, "H", auction));
-    return PASS;
-  }
-  if (open.level === 1 && open.strain === "NT" && response.level === 2 && response.strain === "H" && rebid.strain === "S") {
-    if (ev.hcp >= 10) return orPass(exact(4, "S", auction));
-    if (ev.hcp >= 8) return orPass(exact(3, "S", auction));
+  const transferred =
+    open.level === 1 && open.strain === "NT" && response.level === 2 &&
+    ((response.strain === "D" && rebid.strain === "H") || (response.strain === "H" && rebid.strain === "S"));
+  if (transferred) {
+    // Five cards: let opener choose with 2NT or 3NT. Six cards: the major is the trump suit.
+    const major = rebid.strain as Suit;
+    const six = ev.len[major] >= 6;
+    if (ev.hcp >= 10) return orPass(six ? exact(4, major, auction) : exact(3, "NT", auction));
+    if (ev.hcp >= 8) return orPass(six ? exact(3, major, auction) : exact(2, "NT", auction));
     return PASS;
   }
 
+  if (open.level === 2 && open.strain === "C" && !isGameLevel(rebid.level, rebid.strain)) {
+    // 2♣ forces to game unless opener rebid 2NT (22–24).
+    if (rebid.strain === "NT") return ev.hcp >= 3 ? orPass(exact(3, "NT", auction)) : PASS;
+    const suit = rebid.strain as Suit;
+    if (ev.len[suit] >= 3) return orPass(exact(gameLevel(suit), suit, auction));
+    return orPass(exact(3, "NT", auction) ?? exact(gameLevel(suit), suit, auction));
+  }
+
+  if (open.level === 1 && open.strain !== "NT") {
+    const call = responderSecondSuitAuction(ev, ours, auction);
+    if (call) return call;
+  }
+
   if (rebid.level === 2 && rebid.strain === "NT") {
-    return ev.hcp >= 7 ? orPass(exact(3, "NT", auction)) : PASS;
+    // After a two-over-one, 2NT shows a minimum, so game needs 12. After 1NT, 18–19 needs 8.
+    const need = response.level >= 2 ? 12 : response.strain === "NT" ? 8 : 6;
+    const own = response.strain;
+    if (own !== "NT" && isMajor(own) && ev.len[own as Suit] >= 6 && ev.hcp >= need) return orPass(exact(4, own, auction));
+    return ev.hcp >= need ? orPass(exact(3, "NT", auction)) : PASS;
   }
   if (rebid.level === 3 && rebid.strain === "NT") return PASS;
 
@@ -367,7 +445,7 @@ function responderRebid(ev: HandEval, ours: BidEntry[], auction: AuctionState): 
       if (ev.balanced) return orPass(exact(3, "NT", auction));
       return ev.hcp >= 16 ? orPass(exact(5, second, auction)) : orPass(exact(3, second, auction));
     }
-    if (first && ev.len[first] > ev.len[second]) return orPass(cheapest(first, auction));
+    if (first && ev.len[first] >= ev.len[second]) return orPass(cheapest(first, auction));
     return PASS;
   }
 
@@ -375,18 +453,147 @@ function responderRebid(ev: HandEval, ours: BidEntry[], auction: AuctionState): 
   return PASS;
 }
 
+/**
+ * Responder's second bid after a one-level suit opening, following SAYC ranges:
+ * 6–10 signs off, 11–12 invites, 13+ bids game. Returns null to fall back to the older rules.
+ */
+function responderSecondSuitAuction(ev: HandEval, ours: BidEntry[], auction: AuctionState): Call | null {
+  const open = ours[0]!;
+  const response = ours[1]!;
+  const rebid = ours[2]!;
+  if (isGameLevel(rebid.level, rebid.strain)) return PASS;
+  const opened = open.strain as Suit;
+  // These ranges hold only when the opponents stayed out. A rebid over their bid is
+  // competition, not an invitation, so the older, cautious rules decide it.
+  if (bidHistory(auction).some((entry) => sideOf(entry.seat) !== sideOf(response.seat))) return null;
+
+  // Partner re-raised after our single raise (1♥–2♥–3♥): accept with the top of the raise.
+  if (response.strain === open.strain && response.level === open.level + 1) {
+    if (isMajor(opened) && rebid.strain !== "NT") {
+      return supportPoints(ev, opened) >= 9 ? orPass(exact(gameLevel(opened), opened, auction)) : rebid.strain === open.strain ? PASS : orPass(exact(3, opened, auction));
+    }
+    return null;
+  }
+  if (response.strain === "NT") return null;
+  const own = response.strain as Suit;
+  const twoOverOne = response.level >= 2;
+
+  // Opener raised our suit.
+  if (rebid.strain === own) {
+    if (rebid.level >= 3 && !twoOverOne) {
+      // A jump raise shows 16–18: game with 8 or more.
+      return ev.hcp >= 8 ? orPass(gameBid(ev, own, auction)) : PASS;
+    }
+    if (isMajor(own)) {
+      if (ev.hcp >= (twoOverOne ? 12 : 13)) return orPass(exact(4, own, auction));
+      if (!twoOverOne && ev.hcp >= 11) return orPass(exact(3, own, auction));
+      return PASS;
+    }
+    // A minor fit: 3NT needs values and guards in the unbid suits. Five of a minor needs much more.
+    const guarded = unbidSuits(ours).every((suit) => stopper(ev, suit));
+    if (ev.hcp >= 15 && !ev.balanced && ev.len[own] >= 5) return orPass(exact(5, own, auction));
+    if (ev.hcp >= (twoOverOne ? 12 : 13) && guarded) return orPass(exact(3, "NT", auction));
+    if (!twoOverOne && ev.hcp >= 11 && guarded) return orPass(exact(2, "NT", auction));
+    return PASS;
+  }
+
+  // Strong rebids by opener (a reverse or a jump shift) force us to bid again.
+  const reverse = isReverse(opened, { type: "bid", level: rebid.level, strain: rebid.strain });
+  const jumpShift =
+    rebid.strain !== "NT" && rebid.strain !== open.strain &&
+    rebid.level >= 2 && bidIndex(rebid.level - 1, rebid.strain) > bidIndex(response.level, response.strain);
+  const strong = reverse || jumpShift;
+  const gameAt = strong ? 8 : 13;
+
+  // 1NT (12–14), or opener rebid the opening suit.
+  if ((rebid.strain === "NT" && rebid.level === 1) || rebid.strain === open.strain) {
+    const jumped = rebid.strain === open.strain && rebid.level === 3;
+    const fit = rebid.strain === open.strain && isMajor(opened) && ev.len[opened] >= (jumped ? 2 : 3) ? opened : null;
+    const game = jumped ? 8 : gameAt;
+    if (ev.hcp >= game) return orPass(responderGame(ev, auction, fit, own));
+    if (jumped) return PASS;
+    if (ev.hcp >= 11) {
+      if (fit) return orPass(exact(3, fit, auction));
+      if (ev.len[own] >= 6) return orPass(exact(3, own, auction));
+      return orPass(exact(2, "NT", auction));
+    }
+    if (ev.len[own] >= 6 && !twoOverOne) {
+      const again = cheapest(own, auction);
+      if (again && again.type === "bid" && again.level <= 2) return again;
+    }
+    return PASS;
+  }
+
+  if (rebid.strain === "NT") return null;
+  // Opener showed a second suit.
+  const second = rebid.strain as Suit;
+  const fitSecond = ev.len[second] >= 4 ? second : null;
+  const majorFit = fitSecond && isMajor(fitSecond) ? fitSecond : null;
+  if (ev.hcp >= gameAt) {
+    if (majorFit) return orPass(exact(4, majorFit, auction));
+    if (isMajor(opened) && ev.len[opened] >= 3) return orPass(exact(4, opened, auction));
+    return orPass(responderGame(ev, auction, null, own));
+  }
+  if (ev.hcp >= 11 && !strong) {
+    if (majorFit) return orPass(exact(3, majorFit, auction));
+    if (isMajor(opened) && ev.len[opened] >= 3) return orPass(exact(3, opened, auction));
+    if (ev.len[own] >= 6) return orPass(exact(3, own, auction));
+    return orPass(exact(2, "NT", auction) ?? exact(3, "NT", auction));
+  }
+  // Weak: raise a major cheaply, rebid a six-card suit, give preference, or pass.
+  if (majorFit) {
+    const raise = cheapest(majorFit, auction);
+    if (raise && raise.type === "bid" && raise.level <= 2) return raise;
+  }
+  if (ev.len[own] >= 6) {
+    const again = cheapest(own, auction);
+    if (again && again.type === "bid" && again.level <= 2) return again;
+  }
+  if (ev.len[opened] >= ev.len[second] && ev.len[opened] >= 2) {
+    const preference = cheapest(opened, auction);
+    if (preference && preference.type === "bid" && preference.level <= (strong ? 3 : 2)) return preference;
+  }
+  if (strong) return orPass(cheapest("NT", auction));
+  if (fitSecond) return PASS;
+  const nt = exact(1, "NT", auction);
+  return nt ?? PASS;
+}
+
 function openerThird(ev: HandEval, ours: BidEntry[], auction: AuctionState): Call {
+  const open = ours[0]!;
+  const response = ours[1]!;
   const rebid = ours[2]!;
   const last = ours[3]!;
+  const notrumpOpener = open.level === 1 && open.strain === "NT";
+  const transfer =
+    notrumpOpener && response.level === 2 && (response.strain === "D" || response.strain === "H") &&
+    rebid.strain === (response.strain === "D" ? "H" : "S")
+      ? (rebid.strain as Suit)
+      : null;
+  // 1NT–transfer–2M–3NT or 2NT: responder has five. Play the major with three-card support.
+  if (transfer && last.strain === "NT") {
+    const fit = ev.len[transfer] >= 3;
+    if (last.level === 3) return fit ? orPass(exact(4, transfer, auction)) : PASS;
+    if (ev.hcp >= 16) return orPass(fit ? exact(4, transfer, auction) : exact(3, "NT", auction));
+    return fit ? orPass(exact(3, transfer, auction)) : PASS;
+  }
   if (isGameLevel(last.level, last.strain)) return PASS;
-  // Invite: 1NT-2C-2H-3H
+  const accept = notrumpOpener ? 16 : 14;
+  // Invites: 1NT–2♣–2♥–3♥, or 1♦–1♠–2♠–3♠.
   if (last.strain === rebid.strain && last.level === rebid.level + 1 && last.strain !== "NT") {
     const suit = last.strain as Suit;
-    const accepts = ev.len[suit] >= 3 ? ev.hcp >= 16 : ev.hcp >= 17;
+    const accepts = ev.len[suit] >= 3 || !notrumpOpener ? ev.hcp >= accept : ev.hcp >= 17;
     return accepts ? orPass(gameBid(ev, suit, auction)) : PASS;
   }
+  // Responder raised the opening suit to three or invited in a long suit of their own.
+  if (!notrumpOpener && last.level === 3 && last.strain !== "NT" && (last.strain === open.strain || last.strain === response.strain)) {
+    const suit = last.strain as Suit;
+    if (ev.hcp < accept) return PASS;
+    if (suit === open.strain || ev.len[suit] >= 2) return orPass(gameBid(ev, suit, auction));
+    return orPass(exact(3, "NT", auction));
+  }
   if (last.level === 2 && last.strain === "NT") {
-    return ev.hcp >= 16 ? orPass(exact(3, "NT", auction)) : PASS;
+    return ev.hcp >= accept ? orPass(exact(3, "NT", auction)) : PASS;
   }
   return PASS;
 }
@@ -513,11 +720,24 @@ function competitive(
   }
 
   if (myBids.length === 0) {
+    // SAYC: 1NT overcall is 15–18 balanced with a guard in their suit.
+    if (
+      ev.balanced && ev.hcp >= 15 && ev.hcp <= 18 && theirLast.level === 1 && theirLast.strain !== "NT" &&
+      stopper(ev, theirLast.strain as Suit) && theirs.length === 1
+    ) {
+      const nt = exact(1, "NT", auction);
+      if (nt) return nt;
+    }
+    // A takeout double is short in their suit with support for the others, or a very strong hand.
+    const theirSuits = new Set(theirs.map((entry) => entry.strain));
+    const others = ALL_SUITS.filter((suit) => !theirSuits.has(suit));
+    const supportsOthers = others.every((suit) => ev.len[suit] >= 3);
     if (
       theirLast.strain !== "NT" &&
       theirLast.level <= 2 &&
       ev.hcp >= 12 &&
       ev.len[theirLast.strain as Suit] <= 2 &&
+      (supportsOthers || ev.hcp >= 17) &&
       isLegalCall(auction, { type: "double" })
     ) {
       return { type: "double" };
