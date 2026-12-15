@@ -226,31 +226,50 @@ function unsafeWinner(state: PlayState, winner: Card, led: Suit): boolean {
  * Partner's honour lead is left alone: it is usually the top of a sequence.
  * Returns null when playing low is right.
  */
+/** Seats that have already failed to follow the given suit, so hold none of it. */
+function knownVoid(state: PlayState, seat: Seat, suit: Suit): boolean {
+  for (const trick of [...state.tricks, { cards: state.currentTrick }]) {
+    const lead = trick.cards[0];
+    if (!lead || lead.card.suit !== suit) continue;
+    if (trick.cards.some((play) => play.seat === seat && play.card.suit !== suit)) return true;
+  }
+  return false;
+}
+
+/**
+ * The highest card the fourth hand can hold in the led suit, as far as the player in
+ * third seat knows. Null when the fourth hand cannot follow suit.
+ */
+function fourthHandThreat(state: PlayState, led: Suit): { rank: number; seen: boolean } | null {
+  const fourth = nextSeat(state.turn);
+  if (fourth === state.dummy && state.dummyVisible) {
+    const inSuit = ofSuit(state.hands[state.dummy], led);
+    return inSuit.length ? { rank: highest(inSuit).rank, seen: true } : null;
+  }
+  if (knownVoid(state, fourth, led)) return null;
+  const known = knownRanks(state, led);
+  for (let rank = 14; rank >= 2; rank--) if (!known.has(rank)) return { rank, seen: false };
+  return { rank: 0, seen: false };
+}
+
+/** Ranks of a suit this player can see: own hand, partner's when declaring or dummy, and played cards. */
+function knownRanks(state: PlayState, suit: Suit): Set<number> {
+  const known = new Set<number>();
+  const add = (cards: Card[]) => cards.forEach((card) => card.suit === suit && known.add(card.rank));
+  add(state.hands[state.turn]);
+  if (sideOf(state.turn) === sideOf(state.contract.declarer)) add(state.hands[partnerOf(state.turn)]);
+  else if (state.dummyVisible) add(state.hands[state.dummy]);
+  add(playedCards(state));
+  return known;
+}
+
 function thirdHandHigh(state: PlayState, legal: Card[], partnerCard: Card, led: Suit): Card | null {
   if (partnerCard.rank >= 10) return null;
   const mine = ofSuit(legal, led).sort((a, b) => b.rank - a.rank);
   if (mine.length === 0) return null;
-  const fourth = state.currentTrick.length === 2 ? nextSeat(state.turn) : null;
-  if (!fourth) return null;
-  // The highest card the fourth hand can hold in the led suit, as far as this defender knows.
-  let threat = 0;
-  if (fourth === state.dummy && state.dummyVisible) {
-    const dummyCards = state.hands[state.dummy];
-    const inSuit = ofSuit(dummyCards, led);
-    if (inSuit.length === 0) return null; // dummy discards or ruffs; a high card does not help
-    threat = highest(inSuit).rank;
-  } else {
-    const known = new Set<string>();
-    for (const card of state.hands[state.turn]) known.add(`${card.suit}${card.rank}`);
-    if (state.dummyVisible) for (const card of state.hands[state.dummy]) known.add(`${card.suit}${card.rank}`);
-    for (const card of playedCards(state)) known.add(`${card.suit}${card.rank}`);
-    for (let rank = 14; rank >= 2; rank--) {
-      if (!known.has(`${led}${rank}`)) {
-        threat = rank;
-        break;
-      }
-    }
-  }
+  const found = fourthHandThreat(state, led);
+  if (!found) return null; // the fourth hand discards or ruffs; a high card does not help
+  const threat = found.rank;
   if (threat < partnerCard.rank) return null; // partner's card already wins
   // Play the lowest card that beats the threat; otherwise force the fourth hand with the top card.
   const beatsThreat = mine.filter((card) => card.rank > threat);
@@ -258,6 +277,35 @@ function thirdHandHigh(state: PlayState, legal: Card[], partnerCard: Card, led: 
   if (pick.rank <= partnerCard.rank) return null;
   const floor = Math.max(partnerCard.rank, pick.rank > threat ? threat : partnerCard.rank);
   return lowestOfSequence(pick, mine, state, floor);
+}
+
+/**
+ * Third hand when an opponent is winning the trick: win it with a card the fourth hand
+ * cannot beat (Q from Q 9 when the J and 10 are out), or take a finesse when only one
+ * missing card lies between two of ours (Q from A Q when the K is missing).
+ * Null leaves the choice to the usual cheapest winner.
+ */
+function thirdHandOverOpponent(state: PlayState, canBeat: Card[], winner: Card, led: Suit): Card | null {
+  if (winner.suit !== led) return null;
+  const mine = ofSuit(canBeat, led).sort((a, b) => a.rank - b.rank);
+  if (mine.length === 0) return null;
+  const found = fourthHandThreat(state, led);
+  if (!found || found.rank < winner.rank) return null;
+  const threat = found.rank;
+  const above = mine.filter((card) => card.rank > threat);
+  if (above.length === 0) return null;
+  const top = above[0]!;
+  if (!found.seen) {
+    const known = knownRanks(state, led);
+    const below = mine.filter((card) => card.rank < threat);
+    const finesse = below[below.length - 1];
+    if (finesse) {
+      let missing = 0;
+      for (let rank = finesse.rank + 1; rank < top.rank; rank++) if (!known.has(rank)) missing += 1;
+      if (missing === 1) return lowestOfSequence(finesse, ofSuit(state.hands[state.turn], led), state, winner.rank);
+    }
+  }
+  return lowestOfSequence(top, ofSuit(state.hands[state.turn], led), state, threat);
 }
 
 /**
@@ -303,7 +351,9 @@ function chooseFollow(state: PlayState, legal: Card[]): Card {
     return lowest(legal);
   }
   if (lastToPlay) return canBeat.length ? cheapestWinner(canBeat, led, trump, winner.card) : lowest(legal);
-  if (trick.length === 2 && canBeat.length) return cheapestWinner(canBeat, led, trump, winner.card);
+  if (trick.length === 2 && canBeat.length) {
+    return thirdHandOverOpponent(state, canBeat, winner.card, led) ?? cheapestWinner(canBeat, led, trump, winner.card);
+  }
   if (trick.length === 1 && !declarerSide) return lowest(legal);
 
   if (declarerSide && trick.length === 1 && shouldHoldUp(state, legal, led)) return lowest(legal);

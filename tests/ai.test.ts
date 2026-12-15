@@ -242,6 +242,31 @@ describe("robot table", () => {
     expect(chooseCard(state)).toEqual({ suit: "H", rank: 12 });
   });
 
+  it("wins third hand with a card the last player cannot beat", () => {
+    const hands = {
+      N: parseCards("AS KS 7S 4S 2S 9H 7H 5H 4H QD 9D AC JC"),
+      E: parseCards("6S 5S AH KH TH KD 8D 6D QC TC 9C 8C 3C"),
+      S: parseCards("QS 9S 3S QH 6H 3H AD JD 7D 4D 6C 5C 2C"),
+      W: parseCards("JS TS 8S JH 8H 2H TD 5D 3D 2D KC 7C 4C"),
+    };
+    let state = startPlay({ level: 4, strain: "S", declarer: "N", multiplier: 1 }, hands);
+    for (const code of "AH 3H 2H 4H 8C 2C KC AC AS 5S 3S 8S 2S 6S".split(" ")) state = applyPlay(state, parseCards(code)[0]!);
+    // Dummy holds Q 9 with the J and 10 still out: the 9 would lose to the 10.
+    expect(chooseCard(state)).toEqual({ suit: "S", rank: 12 });
+  });
+
+  it("takes a simple finesse with an ace-queen in third seat", () => {
+    const hands = {
+      N: parseCards("AD 2H 3H 4H 5H 2S 3S 4S 5S 6S 7S 8S 9S"),
+      E: parseCards("2D 6H 7H KH 5D 6D 7D 8D 9D TS JS QS KS"),
+      S: parseCards("3D AH QH 8H AS 2C 3C 4C 5C 6C 7C 8C 9C"),
+      W: parseCards("4D 9H TH JH TD JD QD KD TC JC QC KC AC"),
+    };
+    let state = startPlay({ level: 3, strain: "NT", declarer: "N", multiplier: 1 }, hands);
+    for (const code of "2D 3D 4D AD 2H 6H".split(" ")) state = applyPlay(state, parseCards(code)[0]!);
+    expect(chooseCard(state)).toEqual({ suit: "H", rank: 12 });
+  });
+
   it("avoids grand slams on ordinary deals", () => {
     let grand = 0;
     let games = 0;
