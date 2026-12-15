@@ -43,6 +43,11 @@ describe("partnership bidding", () => {
     });
   });
 
+  it("keeps 2♣ for strong hands and never opens it as a weak two", () => {
+    expect(opening("4S 3S 2S 6H 5H 4H 4D KC QC JC 9C 8C 7C")).toEqual({ type: "pass" });
+    expect(opening("4S 3S 2S KH QH JH 9H 8H 6H 4D 3D 6C 5C")).toEqual({ type: "bid", level: 2, strain: "H" });
+  });
+
   it("raises partner's major by range and answers 1NT with Stayman", () => {
     let auction = createAuction("S");
     auction = applyCall(auction, { type: "bid", level: 1, strain: "S" });
@@ -209,6 +214,32 @@ describe("robot table", () => {
     state = applyPlay(state, parseCards("KS")[0]!);
     state = applyPlay(state, parseCards("5S")[0]!);
     expect(chooseCard(state)).toEqual({ suit: "S", rank: 2 });
+  });
+
+  it("plays third hand high when partner leads a low card", () => {
+    const hands = {
+      N: parseCards("2H 3H 5S 6S 7S 8S 9S 2D 3D 4D 5D 6D 7D"),
+      E: parseCards("QH 7H 6H TS JS 8D 9D TD 2C 3C 4C 5C 6C"),
+      S: parseCards("AH 8H 9H AS KS QS AD KD QD AC KC QC JD"),
+      W: parseCards("KH JH 4H 5H TH 2S 3S 4S JC TC 9C 8C 7C"),
+    };
+    let state = startPlay({ level: 3, strain: "NT", declarer: "S", multiplier: 1 }, hands);
+    state = applyPlay(state, parseCards("4H")[0]!);
+    state = applyPlay(state, parseCards("2H")[0]!);
+    expect(chooseCard(state)).toEqual({ suit: "H", rank: 12 });
+  });
+
+  it("plays the cheaper of touching honours in third seat", () => {
+    const hands = {
+      N: parseCards("2H 3H 5S 6S 7S 8S 9S 2D 3D 4D 5D 6D 7D"),
+      E: parseCards("KH QH 6H TS JS 8D 9D TD 2C 3C 4C 5C 6C"),
+      S: parseCards("AH 8H 9H AS KS QS AD KD QD AC 7C QC JD"),
+      W: parseCards("JH TH 4H 5H 7H 2S 3S 4S JC TC 9C 8C KC"),
+    };
+    let state = startPlay({ level: 3, strain: "NT", declarer: "S", multiplier: 1 }, hands);
+    state = applyPlay(state, parseCards("4H")[0]!);
+    state = applyPlay(state, parseCards("2H")[0]!);
+    expect(chooseCard(state)).toEqual({ suit: "H", rank: 12 });
   });
 
   it("avoids grand slams on ordinary deals", () => {

@@ -68,7 +68,10 @@ function opening(ev: HandEval, vulnerable: boolean): Call {
   if (balancedNoFiveMajor && ev.hcp >= 15 && ev.hcp <= 17) return bid(1, "NT");
   if (balancedNoFiveMajor && ev.hcp >= 20 && ev.hcp <= 21) return bid(2, "NT");
   if (ev.hcp >= 22) return bid(2, "C");
-  const long = (["S", "H", "D", "C"] as Suit[]).filter((suit) => ev.len[suit] >= 6);
+  // 2♣ is the strong opening, so six clubs never make a weak two. Seven clubs may still preempt at three.
+  const long = (["S", "H", "D", "C"] as Suit[]).filter(
+    (suit) => ev.len[suit] >= (suit === "C" ? 7 : 6),
+  );
   long.sort((a, b) => ev.len[b] - ev.len[a] || (a < b ? 1 : -1));
   const preemptSuit = long[0];
   if (preemptSuit && ev.hcp < 12 && (!vulnerable || ev.hcp >= 7)) {

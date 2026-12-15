@@ -12,6 +12,7 @@ import { playableSeat, renderApp } from "./render";
 import { suggestedGuide } from "./playbook";
 import { otherLang } from "./i18n";
 import { activeLessons } from "./tutorial";
+import { clearRubber, loadRubber, saveRubber } from "./saved";
 
 let model: Model = freshModel();
 let root: Element | null = null;
@@ -22,7 +23,20 @@ export function mount(target: Element): void {
   root.addEventListener("click", onClick);
   window.addEventListener("keydown", onKey);
   paint();
+  const saved = loadRubber();
+  if (saved) {
+    // Pick the rubber up where it was left. Deals come from the seed, so the deal in hand is redealt as it was.
+    model.seed = saved.seed;
+    model.rubber = saved.rubber;
+    model.history = saved.history;
+    startDeal();
+    return;
+  }
   if (location.hash === "#play") beginRubber();
+}
+
+function remember(): void {
+  if (model.rubber) saveRubber({ seed: model.seed, rubber: model.rubber, history: model.history });
 }
 
 function paint(): void {
@@ -262,6 +276,7 @@ function onClick(event: Event): void {
     }
     ticket += 1;
     model.rubber = abandonRubber(model.rubber);
+    clearRubber();
     model.phase = "done";
     model.sheetOpen = true;
     model.confirmEnd = false;
@@ -331,6 +346,7 @@ function beginRubber(): void {
 function startDeal(): void {
   if (!model.rubber || model.rubber.rubberOver) return;
   ticket += 1;
+  remember();
   model.vulAtDeal = vulnerability(model.rubber);
   model.hands = dealHands(shuffle(createDeck(), model.seed + model.rubber.dealNumber * 997), model.rubber.dealer);
   model.auction = createAuction(model.rubber.dealer);
@@ -500,6 +516,7 @@ function finishDeal(score: ReturnType<typeof scoreDeal>): void {
     ew: after.EW - before.EW,
     game: model.rubber.nsGames + model.rubber.ewGames > games,
   });
+  remember();
   model.selected = null;
   model.reviewTrick = 0;
   model.sheetOpen = true;

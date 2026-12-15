@@ -1,6 +1,6 @@
 import { partnerOf, sideOf } from "../cards";
 import { beats, legalPlays } from "../play";
-import type { Card, PlayState, Suit } from "../types";
+import type { Card, PlayState, Seat, Suit } from "../types";
 
 function lowest(cards: Card[]): Card {
   return [...cards].sort((a, b) => a.rank - b.rank || a.suit.localeCompare(b.suit))[0]!;
@@ -220,6 +220,65 @@ function unsafeWinner(state: PlayState, winner: Card, led: Suit): boolean {
   return false;
 }
 
+/**
+ * Third hand, defending, after partner's lead is still winning. Play high enough
+ * to stop the fourth hand from winning cheaply, using the lowest of equal cards.
+ * Partner's honour lead is left alone: it is usually the top of a sequence.
+ * Returns null when playing low is right.
+ */
+function thirdHandHigh(state: PlayState, legal: Card[], partnerCard: Card, led: Suit): Card | null {
+  if (partnerCard.rank >= 10) return null;
+  const mine = ofSuit(legal, led).sort((a, b) => b.rank - a.rank);
+  if (mine.length === 0) return null;
+  const fourth = state.currentTrick.length === 2 ? nextSeat(state.turn) : null;
+  if (!fourth) return null;
+  // The highest card the fourth hand can hold in the led suit, as far as this defender knows.
+  let threat = 0;
+  if (fourth === state.dummy && state.dummyVisible) {
+    const dummyCards = state.hands[state.dummy];
+    const inSuit = ofSuit(dummyCards, led);
+    if (inSuit.length === 0) return null; // dummy discards or ruffs; a high card does not help
+    threat = highest(inSuit).rank;
+  } else {
+    const known = new Set<string>();
+    for (const card of state.hands[state.turn]) known.add(`${card.suit}${card.rank}`);
+    if (state.dummyVisible) for (const card of state.hands[state.dummy]) known.add(`${card.suit}${card.rank}`);
+    for (const card of playedCards(state)) known.add(`${card.suit}${card.rank}`);
+    for (let rank = 14; rank >= 2; rank--) {
+      if (!known.has(`${led}${rank}`)) {
+        threat = rank;
+        break;
+      }
+    }
+  }
+  if (threat < partnerCard.rank) return null; // partner's card already wins
+  // Play the lowest card that beats the threat; otherwise force the fourth hand with the top card.
+  const beatsThreat = mine.filter((card) => card.rank > threat);
+  const pick = beatsThreat.length ? beatsThreat[beatsThreat.length - 1]! : mine[0]!;
+  if (pick.rank <= partnerCard.rank) return null;
+  const floor = Math.max(partnerCard.rank, pick.rank > threat ? threat : partnerCard.rank);
+  return lowestOfSequence(pick, mine, state, floor);
+}
+
+/**
+ * With touching cards (K Q, or K J when the queen is gone) the lowest one does the
+ * same job. Never goes down to `floor` or below.
+ */
+function lowestOfSequence(card: Card, mine: Card[], state: PlayState, floor: number): Card {
+  const played = new Set(playedCards(state).filter((c) => c.suit === card.suit).map((c) => c.rank));
+  const held = new Set(mine.map((c) => c.rank));
+  let best = card;
+  for (let rank = card.rank - 1; rank > floor; rank--) {
+    if (held.has(rank)) best = mine.find((c) => c.rank === rank)!;
+    else if (!played.has(rank)) break;
+  }
+  return best;
+}
+
+function nextSeat(seat: Seat): Seat {
+  return ({ N: "E", E: "S", S: "W", W: "N" } as const)[seat];
+}
+
 function chooseFollow(state: PlayState, legal: Card[]): Card {
   const trick = state.currentTrick;
   const led = trick[0]!.card.suit;
@@ -235,7 +294,14 @@ function chooseFollow(state: PlayState, legal: Card[]): Card {
 
   // Do not play the ace on partner's king when the king is already the highest card out.
   if (partnerWinning && declarerSide && !unsafeWinner(state, winner.card, led)) return lowest(legal);
-  if (partnerWinning && !declarerSide) return lowest(legal);
+  if (partnerWinning && !declarerSide) {
+    // Third hand high: partner led a spot card and the last hand may still beat it.
+    if (trick.length === 2) {
+      const high = thirdHandHigh(state, legal, winner.card, led);
+      if (high) return high;
+    }
+    return lowest(legal);
+  }
   if (lastToPlay) return canBeat.length ? cheapestWinner(canBeat, led, trump, winner.card) : lowest(legal);
   if (trick.length === 2 && canBeat.length) return cheapestWinner(canBeat, led, trump, winner.card);
   if (trick.length === 1 && !declarerSide) return lowest(legal);
