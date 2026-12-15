@@ -263,6 +263,8 @@ function onClick(event: Event): void {
   }
   if (action === "new") {
     tableAudio.unlock();
+    // A new rubber needs a new seed; the old one would deal the same cards again.
+    model.seed = freshSeed(model.seed);
     model.history = [];
     model.confirmEnd = false;
     beginRubber();
@@ -332,6 +334,12 @@ function turnLesson(dir: 1 | -1): void {
 function playSelected(): void {
   if (!model.selected) return;
   chooseHumanCard(model.selected);
+}
+
+function freshSeed(previous: number): number {
+  let seed = previous;
+  while (seed === previous) seed = Math.floor(Math.random() * 1_000_000_000);
+  return seed;
 }
 
 function downloadDeal(): void {
