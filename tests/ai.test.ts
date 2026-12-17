@@ -4,7 +4,7 @@ import { chooseCard as chooseFromView, leadHint } from "../src/engine/ai/playCar
 import { playDeal, playRubber } from "../src/engine/ai/auto";
 import { applyCall, createAuction } from "../src/engine/auction";
 import { createDeck, dealHands, parseCards, shuffle } from "../src/engine/cards";
-import { applyPlay, legalPlays, playerView, startPlay } from "../src/engine/play";
+import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from "../src/engine/play";
 import { contractedTrickScore } from "../src/engine/scoring";
 import type { Call, Card, PlayState, Seat, Strain, Suit } from "../src/engine/types";
 
@@ -427,6 +427,31 @@ describe("robot table", () => {
     for (const code of played.split(" ")) state = applyPlay(state, parseCards(code)[0]!);
     // South's 2♠ is the last spade and wins the trick: North keeps the J♣.
     expect(chooseCard(state).suit).toBe("H");
+  });
+
+  it("wins with dummy's ace over a singleton, discards under partner's ace, and drops a doubleton queen", () => {
+    // Deal 4 of seed 851135155: 5♣ by North, which went down one.
+    const hands = {
+      N: parseCards("4S JH 2H AD JD 8D KC TC 9C 8C 6C 3C 2C"),
+      E: parseCards("KS TS 7S 5S 3S 2S KH 9H 6H KD TD 6D 7C"),
+      S: parseCards("AS QS 8S AH QH 8H 4H 3H QD 4D AC JC 4C"),
+      W: parseCards("JS 9S 6S TH 7H 5H 9D 7D 5D 3D 2D QC 5C"),
+    };
+    const after = (codes: string) => {
+      let state = startPlay({ level: 5, strain: "C", declarer: "N", multiplier: 1 }, hands);
+      for (const code of codes.split(" ").filter(Boolean)) state = applyPlay(state, parseCards(code)[0]!);
+      return state;
+    };
+    // Trick 1: North has one spade, so dummy wins now rather than ducking to West's 9.
+    expect(chooseCard(after("5S"))).toEqual({ suit: "S", rank: 14 });
+    // Trick 2 as played: dummy's ace will win West's J♠, so North keeps its trumps.
+    expect(chooseCard(after("5S 8S 9S 4S JS")).suit).not.toBe("C");
+    // Trick 3 as played: ten trumps missing the queen, so dummy takes the ace, not the jack.
+    expect(chooseCard(after("5S 8S 9S 4S JS 2C 2S QS 3C 7C"))).toEqual({ suit: "C", rank: 14 });
+    // Played out by the robots, 5♣ now makes twelve tricks.
+    let state = after("");
+    while (!state.finished) state = applyPlay(state, chooseCard(state));
+    expect(declarerTrickCount(state)).toBe(12);
   });
 
   it("avoids grand slams on ordinary deals", () => {

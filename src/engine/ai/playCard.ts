@@ -10,6 +10,12 @@ export const PLAY_RULES = {
   smartDiscard: true,
   ruffInShortHand: true,
   returnPartnerSuit: true,
+  /** Declarer's side in second seat wins with a top card when partner, playing last, is short in the suit. */
+  declarerSecondSeat: true,
+  /** Declarer's side in second seat, out of the suit, discards rather than ruffs when partner holds the top card. */
+  letPartnerWin: true,
+  /** With nine or more cards missing a lone queen (eleven missing the king), play for the drop. */
+  playForDrop: true,
 };
 
 /**
@@ -221,6 +227,10 @@ function chooseLead(state: PlayerView, seatHand: Card[], otherHand: Card[]): Car
         }
         const fit = myTrumps.length + partnerTrumps.length + ourPlayedTrumps;
         if (!partnerHigher && isMaster(state, top) && (fit >= 9 || !gapBelow(state, myTrumps))) {
+          return top;
+        }
+        // K opposite A J with ten trumps: cash the king and drop the queen, not finesse for it.
+        if (PLAY_RULES.playForDrop && partnerHigher && isMaster(state, top) && dropBeatsFinesse(state, trump, fit)) {
           return top;
         }
         return lowest(myTrumps);
@@ -482,10 +492,67 @@ function thirdHandOverOpponent(state: PlayerView, canBeat: Card[], winner: Card,
     if (finesse) {
       let missing = 0;
       for (let rank = finesse.rank + 1; rank < top.rank; rank++) if (!known.has(rank)) missing += 1;
-      if (missing === 1) return lowestOfSequence(finesse, ofSuit(handOf(state, state.turn), led), state, winner.rank);
+      const dropInstead =
+        PLAY_RULES.playForDrop && sideOf(state.turn) === sideOf(state.contract.declarer) && dropBeatsFinesse(state, led, sideFit(state, led));
+      if (missing === 1 && !dropInstead) {
+        return lowestOfSequence(finesse, ofSuit(handOf(state, state.turn), led), state, winner.rank);
+      }
     }
   }
   return lowestOfSequence(top, ofSuit(handOf(state, state.turn), led), state, threat);
+}
+
+/** Cards our side holds or has played in a suit. Only for declarer's side, who sees both hands. */
+function sideFit(state: PlayerView, suit: Suit): number {
+  const ours = sideOf(state.turn);
+  let count = ofSuit(handOf(state, state.turn), suit).length + ofSuit(handOf(state, partnerOf(state.turn)), suit).length;
+  for (const trick of [...state.tricks, { cards: state.currentTrick }]) {
+    for (const play of trick.cards) if (play.card.suit === suit && sideOf(play.seat) === ours) count += 1;
+  }
+  return count;
+}
+
+/**
+ * True when the one honour the opponents still hold above our cards should be dropped,
+ * not finessed: a queen or lower with nine cards between the hands, the king with eleven.
+ */
+function dropBeatsFinesse(state: PlayerView, suit: Suit, fit: number): boolean {
+  const known = knownRanks(state, suit);
+  const ours = new Set([...handOf(state, state.turn), ...handOf(state, partnerOf(state.turn))].filter((c) => c.suit === suit).map((c) => c.rank));
+  const top = Math.max(0, ...ours);
+  const missingHonours: number[] = [];
+  for (let rank = 11; rank <= top; rank++) if (!known.has(rank)) missingHonours.push(rank);
+  if (missingHonours.length !== 1) return false;
+  return fit >= (missingHonours[0] === 13 ? 11 : 9);
+}
+
+/**
+ * Declarer's side in second seat, when partner plays last and holds one card or none in
+ * the suit with no trump to ruff: win now with a top card (the A from A Q 8 opposite a
+ * singleton), since ducking lets the third hand win cheaply. Taking a free finesse with
+ * the Q instead lost IMPs in team matches, so it is not tried. Null leaves second hand low.
+ */
+function declarerSecondSeat(state: PlayerView, legal: Card[], ledCard: Card, led: Suit): Card | null {
+  const mine = ofSuit(legal, led).filter((card) => card.rank > ledCard.rank).sort((a, b) => a.rank - b.rank);
+  if (mine.length === 0) return null;
+  const partner = handOf(state, partnerOf(state.turn));
+  const partnerSuit = ofSuit(partner, led);
+  const trump = state.trump;
+  if (partnerSuit.length > 1) return null;
+  if (partnerSuit.length === 0 && trump && led !== trump && ofSuit(partner, trump).length > 0) return null;
+  if (partnerSuit.length === 1 && isMaster(state, partnerSuit[0]!)) return null;
+  const master = mine.find((card) => isMaster(state, card));
+  return master ? lowestOfSequence(master, ofSuit(handOf(state, state.turn), led), state, ledCard.rank) : null;
+}
+
+/** Declarer's side in second seat and out of the suit: partner's top card will win, so keep the trump. */
+function partnerTopWins(state: PlayerView, legal: Card[], led: Suit): boolean {
+  const trump = state.trump;
+  if (!trump || led === trump || legal.some((card) => card.suit === led)) return false;
+  if (!legal.some((card) => card.suit !== trump)) return false;
+  const partnerSuit = ofSuit(handOf(state, partnerOf(state.turn)), led);
+  if (partnerSuit.length === 0 || !isMaster(state, highest(partnerSuit))) return false;
+  return !knownVoid(state, nextSeat(state.turn), led);
 }
 
 /**
@@ -571,6 +638,13 @@ function chooseFollow(state: PlayerView, legal: Card[]): Card {
   }
 
   if (declarerSide && trick.length === 1 && shouldHoldUp(state, legal, led)) return lowest(legal);
+  if (declarerSide && trick.length === 1 && PLAY_RULES.letPartnerWin && partnerTopWins(state, legal, led)) {
+    return bestDiscard(state, legal.filter((card) => card.suit !== trump));
+  }
+  if (declarerSide && trick.length === 1 && PLAY_RULES.declarerSecondSeat) {
+    const pick = declarerSecondSeat(state, legal, winner.card, led);
+    if (pick) return pick;
+  }
   if (declarerSide && canBeat.length) {
     const cheap = cheapestWinner(canBeat, led, trump, winner.card);
     const honorLead = winner.card.rank >= 12;
