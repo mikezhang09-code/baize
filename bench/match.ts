@@ -83,6 +83,7 @@ const SAMPLER_KEYS: Record<string, keyof SamplerOptions> = {
   nodes: "maxNodes",
   candidates: "candidates",
   reads: "playReads",
+  ms: "maxMs",
 };
 
 function switches<T extends Record<string, boolean>>(text: string, known: T, kind: string): Partial<T> {
@@ -99,7 +100,7 @@ function switches<T extends Record<string, boolean>>(text: string, known: T, kin
 /**
  * A team by name, as parts joined by "/":
  * - "baseline" (or "rules"): cards chosen by the rules alone;
- * - "sampler", optionally "sampler:tricks=8,worlds=12,nodes=900000,candidates=300,reads=60",
+ * - "sampler", optionally "sampler:tricks=9,worlds=12,nodes=900000,candidates=300,reads=60,ms=350",
  *   for the endgame player (candidates=0 ignores the bidding and the play; reads=0 the play);
  * - "play:smartDiscard=false,..." to switch card-play rules;
  * - "bid:balancing=false,..." to switch bidding rules.

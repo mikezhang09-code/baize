@@ -17,10 +17,10 @@ import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
 
 /**
- * Robots play the last eight tricks by sampled double-dummy analysis, keeping the
+ * Robots play the last nine tricks by sampled double-dummy analysis, keeping the
  * layouts of the unseen cards that best fit the bidding and the cards played. A
- * decision stops solving new layouts after 350 ms, so a slower device solves fewer
- * rather than keeping you waiting.
+ * decision stops solving new layouts after 350 ms and abandons one still running at
+ * 700 ms, so a slower device solves fewer rather than keeping you waiting.
  */
 const TABLE_SAMPLER: SamplerOptions = { ...DEFAULT_SAMPLER, maxMs: 350 };
 

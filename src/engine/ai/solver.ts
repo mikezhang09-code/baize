@@ -53,6 +53,7 @@ export class Solver {
   private ply = 0;
   private nodes = 0;
   private budget = 0;
+  private deadline = Infinity;
 
   constructor(position: SolverPosition) {
     for (const seat of SEATS) {
@@ -73,9 +74,13 @@ export class Solver {
     return this.nodes;
   }
 
-  /** North-South tricks from here, or null if the budget runs out. */
-  solve(maxNodes = 2_000_000): number | null {
+  /**
+   * North-South tricks from here, or null if the node budget runs out or the clock
+   * passes the deadline (a performance.now() time).
+   */
+  solve(maxNodes = 2_000_000, deadline = Infinity): number | null {
     this.budget = this.nodes + maxNodes;
+    this.deadline = deadline;
     try {
       return this.search(-1, 14);
     } catch (error) {
@@ -86,10 +91,11 @@ export class Solver {
 
   /**
    * North-South tricks from here after each legal card the player to move could
-   * play, keyed by "S14" style card keys. Null if the budget runs out.
+   * play, keyed by "S14" style card keys. Null if the budget or the deadline runs out.
    */
-  solveEach(maxNodes = 2_000_000): Map<string, number> | null {
+  solveEach(maxNodes = 2_000_000, deadline = Infinity): Map<string, number> | null {
     this.budget = this.nodes + maxNodes;
+    this.deadline = deadline;
     const seat = this.turn;
     const out = new Map<string, number>();
     try {
@@ -106,6 +112,7 @@ export class Solver {
 
   private search(alpha: number, beta: number): number {
     if (++this.nodes > this.budget) throw new OutOfBudget();
+    if ((this.nodes & 1023) === 0 && performance.now() > this.deadline) throw new OutOfBudget();
     if (this.trickLen === 0) return this.searchTrickStart(alpha, beta);
     return this.searchMoves(alpha, beta, null);
   }

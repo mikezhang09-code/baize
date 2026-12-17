@@ -69,4 +69,13 @@ describe("double-dummy solver", () => {
     const state = endgame(7, 13, "NT");
     expect(solverFor(state).solve(50)).toBeNull();
   });
+
+  it("gives up when the clock passes its deadline, and solves with time to spare", () => {
+    const state = endgame(7, 8, "NT");
+    const counter = solverFor(state);
+    counter.solveEach();
+    expect(counter.searched).toBeGreaterThan(1024);
+    expect(solverFor(state).solveEach(2_000_000, performance.now() - 1)).toBeNull();
+    expect(solverFor(state).solveEach(2_000_000, performance.now() + 60_000)).not.toBeNull();
+  });
 });

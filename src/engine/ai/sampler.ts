@@ -7,7 +7,7 @@ import { chooseCard, leadHint } from "./playCard";
 import { Solver } from "./solver";
 
 /**
- * Card play by sampled double-dummy analysis, for the last eight tricks of a deal.
+ * Card play by sampled double-dummy analysis, for the last nine tricks of a deal.
  *
  * The hidden cards are dealt at random many times, consistent with what this
  * player has seen: cards played, hands in view, and suits a player has shown out
@@ -41,13 +41,14 @@ export interface SamplerOptions {
   playReads: number;
   /**
    * Optional wall-clock limit for one decision, in milliseconds. Layouts are solved
-   * until it passes. Leave it out for repeatable results, as in the benchmark.
+   * until it passes (but at least MIN_LAYOUTS of them), and a solve still running at
+   * twice the limit is abandoned. Leave it out for repeatable results.
    */
   maxMs?: number;
 }
 
 export const DEFAULT_SAMPLER: SamplerOptions = {
-  endgameTricks: 8,
+  endgameTricks: 9,
   worlds: 12,
   maxNodes: 900_000,
   candidates: 300,
@@ -80,6 +81,7 @@ export function chooseCardBySampling(
   options: SamplerOptions = DEFAULT_SAMPLER,
   bidding: Bidding | null = null,
 ): Card {
+  const started = performance.now();
   const fallback = () => chooseCard(view, partnerSuitHint);
   const legal = legalPlays(view);
   if (legal.length === 1) return legal[0]!;
@@ -104,11 +106,11 @@ export function chooseCardBySampling(
   let budget = options.maxNodes;
   let total = 0;
   let solved = 0;
-  const started = performance.now();
+  const hardStop = options.maxMs === undefined ? Infinity : started + 2 * options.maxMs;
   for (const { hands, weight } of layouts) {
     if (options.maxMs !== undefined && solved >= MIN_LAYOUTS && performance.now() - started > options.maxMs) break;
     const solver = new Solver({ hands, trump: view.trump, turn: view.turn, currentTrick: view.currentTrick });
-    const each = solver.solveEach(budget);
+    const each = solver.solveEach(budget, hardStop);
     if (!each) break;
     budget -= solver.searched;
     solved += 1;
