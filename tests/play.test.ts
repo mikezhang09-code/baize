@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCard, shuffle, createDeck, dealHands } from "../src/engine/cards";
-import { applyPlay, legalPlays, startPlay, trickWinner } from "../src/engine/play";
+import { applyPlay, legalPlays, playerView, startPlay, trickWinner } from "../src/engine/play";
 import type { Card, Contract, Seat } from "../src/engine/types";
 
 function contract(declarer: Seat, strain: Contract["strain"] = "H"): Contract {
@@ -79,3 +79,35 @@ describe("play laws", () => {
     }
   });
 });
+
+describe("what each player may see", () => {
+  const seen = (view: ReturnType<typeof playerView>) => (Object.keys(view.hands) as Seat[]).sort();
+
+  it("shows the opening leader only their own hand", () => {
+    const state = startPlay(contract("S"), dealHands(shuffle(createDeck(), 3), "N"));
+    const view = playerView(state);
+    expect(view.viewer).toBe("W");
+    expect(seen(view)).toEqual(["W"]);
+    expect(() => legalPlays(view, "S")).toThrow(/not visible/);
+  });
+
+  it("faces dummy after the lead, and lets declarer decide for dummy", () => {
+    let state = startPlay(contract("S"), dealHands(shuffle(createDeck(), 3), "N"));
+    state = applyPlay(state, legalPlays(state)[0]!);
+    const dummyTurn = playerView(state);
+    expect(dummyTurn.turn).toBe("N");
+    expect(dummyTurn.viewer).toBe("S");
+    expect(seen(dummyTurn)).toEqual(["N", "S"]);
+    state = applyPlay(state, legalPlays(state)[0]!);
+    const defender = playerView(state);
+    expect(defender.viewer).toBe("E");
+    expect(seen(defender)).toEqual(["E", "N"]);
+  });
+
+  it("hands out copies, so a robot cannot change the deal", () => {
+    const state = startPlay(contract("S"), dealHands(shuffle(createDeck(), 3), "N"));
+    playerView(state).hands.W!.length = 0;
+    expect(state.hands.W).toHaveLength(13);
+  });
+});
+

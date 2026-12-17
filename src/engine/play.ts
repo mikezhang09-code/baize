@@ -1,5 +1,5 @@
 import { copyHands, leftOf, partnerOf, sameCard, sideOf } from "./cards";
-import type { Card, Contract, PlayState, Seat, Suit, TrickCard } from "./types";
+import type { Card, Contract, PlayerView, PlayState, Seat, Suit, TrickCard } from "./types";
 
 export function startPlay(contract: Contract, hands: Record<Seat, Card[]>): PlayState {
   const openingLeader = leftOf(contract.declarer);
@@ -19,8 +19,22 @@ export function startPlay(contract: Contract, hands: Record<Seat, Card[]>): Play
   };
 }
 
-export function legalPlays(state: PlayState, seat: Seat = state.turn): Card[] {
+/**
+ * What the player about to act may see: their own hand, and dummy once the opening
+ * lead is on the table. Declarer decides for dummy, so on dummy's turn the viewer is
+ * declarer.
+ */
+export function playerView(state: PlayState): PlayerView {
+  const declarer = state.contract.declarer;
+  const viewer = state.turn === state.dummy ? declarer : state.turn;
+  const hands: Partial<Record<Seat, Card[]>> = { [viewer]: [...state.hands[viewer]] };
+  if (state.dummyVisible) hands[state.dummy] = [...state.hands[state.dummy]];
+  return { ...state, viewer, hands };
+}
+
+export function legalPlays(state: PlayState | PlayerView, seat: Seat = state.turn): Card[] {
   const hand = state.hands[seat];
+  if (!hand) throw new Error(`${seat}'s hand is not visible here`);
   if (state.currentTrick.length === 0) return [...hand];
   const led = state.currentTrick[0]!.card.suit;
   const followers = hand.filter((card) => card.suit === led);

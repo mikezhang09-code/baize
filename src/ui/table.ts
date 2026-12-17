@@ -3,7 +3,7 @@ import { chooseCall } from "../engine/ai/bid";
 import { chooseCard, leadHint } from "../engine/ai/playCard";
 import { applyCall, contractOf, createAuction, isLegalCall, turnOf } from "../engine/auction";
 import { createDeck, dealHands, shuffle } from "../engine/cards";
-import { applyPlay, declarerTrickCount, legalPlays, startPlay } from "../engine/play";
+import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from "../engine/play";
 import { abandonRubber, applyDeal, newRubber, totals, vulnerability } from "../engine/rubber";
 import { scoreDeal } from "../engine/scoring";
 import type { Call, Card, Seat, Strain } from "../engine/types";
@@ -455,7 +455,7 @@ function safeRobotCard(): Card | null {
   try {
     const opening = model.play.tricks.length === 0 && model.play.currentTrick.length === 0;
     const hint = opening && model.auction ? leadHint(model.auction, model.play.openingLeader) : null;
-    const card = chooseCard(model.play, hint);
+    const card = chooseCard(playerView(model.play), hint);
     if (legal.some((candidate) => candidate.suit === card.suit && candidate.rank === card.rank)) return card;
   } catch {
     /* The table must not freeze if the robot offers a card it cannot play. */

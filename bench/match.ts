@@ -2,9 +2,9 @@ import { chooseCall } from "../src/engine/ai/bid";
 import { chooseCard, leadHint, PLAY_RULES } from "../src/engine/ai/playCard";
 import { applyCall, contractOf, createAuction, turnOf } from "../src/engine/auction";
 import { createDeck, dealHands, shuffle, sideOf } from "../src/engine/cards";
-import { applyPlay, declarerTrickCount, startPlay } from "../src/engine/play";
+import { applyPlay, declarerTrickCount, playerView, startPlay } from "../src/engine/play";
 import { scoreContract } from "../src/engine/scoring";
-import type { AuctionState, Call, Card, Contract, PlayState, Seat, Side } from "../src/engine/types";
+import type { AuctionState, Call, Card, Contract, PlayerView, Seat, Side } from "../src/engine/types";
 
 /**
  * Team-match benchmark for the robots.
@@ -19,7 +19,8 @@ import type { AuctionState, Call, Card, Contract, PlayState, Seat, Side } from "
 export interface Team {
   name: string;
   call(seat: Seat, hand: Card[], auction: AuctionState, vul: Record<Side, boolean>): Call;
-  card(state: PlayState, partnerSuitHint: Suit | null): Card;
+  /** Decides from the acting player's view only, so no team can see a closed hand. */
+  card(view: PlayerView, partnerSuitHint: Suit | null): Card;
 }
 
 type Suit = Card["suit"];
@@ -146,8 +147,8 @@ export function playTable(hands: Record<Seat, Card[]>, dealer: Seat, vul: Record
     if (guard > 60) throw new Error("play did not finish");
     const seat = play.turn;
     const opening = play.tricks.length === 0 && play.currentTrick.length === 0;
-    const state = play;
-    play = applyPlay(play, clock(seat, () => teamOf(seat).card(state, opening ? hint : null)));
+    const view = playerView(play);
+    play = applyPlay(play, clock(seat, () => teamOf(seat).card(view, opening ? hint : null)));
   }
   const tricks = declarerTrickCount(play);
   return { contract, tricks, score: duplicateScore(contract, tricks, vul), ms };

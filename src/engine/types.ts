@@ -73,6 +73,17 @@ export interface PlayState {
   finished: boolean;
 }
 
+/**
+ * The play as one player sees it: the whole public record, but only the hands that
+ * player may look at. Robots decide from this, so a closed hand cannot leak in.
+ */
+export interface PlayerView extends Omit<PlayState, "hands"> {
+  /** The player making the decision: declarer when it is dummy's turn. */
+  viewer: Seat;
+  /** Own hand, plus dummy once it is faced, or partner's hand when declaring. */
+  hands: Partial<Record<Seat, Card[]>>;
+}
+
 export interface HonorAward {
   side: Side;
   points: 100 | 150;

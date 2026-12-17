@@ -2,7 +2,7 @@ import { chooseCall } from "./bid";
 import { chooseCard, leadHint } from "./playCard";
 import { contractOf, createAuction, turnOf, applyCall } from "../auction";
 import { createDeck, dealHands, shuffle } from "../cards";
-import { applyPlay, declarerTrickCount, startPlay } from "../play";
+import { applyPlay, declarerTrickCount, playerView, startPlay } from "../play";
 import { scoreDeal } from "../scoring";
 import { applyDeal, newRubber, vulnerability } from "../rubber";
 import type { AuctionState, Card, Contract, DealScore, PlayState, RubberState, Seat } from "../types";
@@ -45,7 +45,7 @@ export function playDeal(
   guard = 0;
   while (!play.finished) {
     if (++guard > 60) throw new Error("play did not finish");
-    play = applyPlay(play, chooseCard(play, play.tricks.length === 0 && play.currentTrick.length === 0 ? hint : null));
+    play = applyPlay(play, chooseCard(playerView(play), play.tricks.length === 0 && play.currentTrick.length === 0 ? hint : null));
   }
   const score = scoreDeal({
     contract,

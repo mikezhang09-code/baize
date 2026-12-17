@@ -23,7 +23,7 @@ npm run bench -- --b play:smartDiscard=false --boards 8000   # switch off one ca
 npm run bench -- --b play:ruffInShortHand=false --seed 2 --verbose
 ```
 
-A team is `baseline` or `play:` followed by rule switches from `PLAY_RULES` in `src/engine/ai/playCard.ts`. `--json` prints the summary as JSON. A change to the robots should show a gain larger than its margin before it is kept.
+A team is `baseline` or `play:` followed by rule switches from `PLAY_RULES` in `src/engine/ai/playCard.ts`. `--json` prints the summary as JSON. A change to the robots should show a gain larger than its margin before it is kept. Robots choose cards from a `PlayerView` (`src/engine/play.ts`), which holds only the hands the player to act may see, so no team can look at a closed hand.
 
 ## How a deal feels
 

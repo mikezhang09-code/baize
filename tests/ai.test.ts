@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { chooseCall } from "../src/engine/ai/bid";
-import { chooseCard, leadHint } from "../src/engine/ai/playCard";
+import { chooseCard as chooseFromView, leadHint } from "../src/engine/ai/playCard";
 import { playDeal, playRubber } from "../src/engine/ai/auto";
 import { applyCall, createAuction } from "../src/engine/auction";
 import { createDeck, dealHands, parseCards, shuffle } from "../src/engine/cards";
-import { applyPlay, legalPlays, startPlay } from "../src/engine/play";
+import { applyPlay, legalPlays, playerView, startPlay } from "../src/engine/play";
 import { contractedTrickScore } from "../src/engine/scoring";
-import type { Call, Card, Seat } from "../src/engine/types";
+import type { Call, Card, PlayState, Seat, Suit } from "../src/engine/types";
 
 const NV = { NS: false, EW: false };
+
+/** The robot's card, deciding from what the player to act can see. */
+function chooseCard(state: PlayState, hint: Suit | null = null): Card {
+  return chooseFromView(playerView(state), hint);
+}
 
 function cards(text: string): Card[] {
   const parsed = parseCards(text);
