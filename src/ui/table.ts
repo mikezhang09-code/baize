@@ -312,6 +312,14 @@ function onClick(event: Event): void {
     submitCall(call);
     return;
   }
+  if (action === "bid-level") {
+    const level = Number(target.dataset.level);
+    if (level >= 1 && level <= 7) {
+      model.bidLevel = level;
+      paint();
+    }
+    return;
+  }
   if (action === "bid") {
     const level = Number(target.dataset.level);
     const strain = target.dataset.strain as Strain;
@@ -417,6 +425,7 @@ function submitCall(call: Call): void {
   if (turnOf(model.auction) !== "S") return;
   if (!isLegalCall(model.auction, call)) return;
   model.auction = applyCall(model.auction, call);
+  model.bidLevel = null;
   tableAudio.call(call);
   paint();
   advance();

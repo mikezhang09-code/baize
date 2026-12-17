@@ -39,6 +39,8 @@ export interface Model {
   reviewTrick: number;
   confirmEnd: boolean;
   muted: boolean;
+  /** Level picked in the compact bidding box on small screens, before a strain is tapped. */
+  bidLevel?: number | null;
 }
 
 function initialLang(): Lang {
@@ -84,5 +86,6 @@ export function freshModel(): Model {
     reviewTrick: 0,
     confirmEnd: false,
     muted,
+    bidLevel: null,
   };
 }

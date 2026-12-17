@@ -121,30 +121,87 @@ function reviewedTrick(model: Model): { index: number; total: number } | null {
   return { index, total };
 }
 
-function handCards(model: Model, seat: Seat, mini: boolean, roomy = false): string {
+function handCardList(model: Model, seat: Seat, mini: boolean, roomy = false): { cards: Card[]; html: string[] } {
   const cards = visibleCards(model, seat);
   const trump = model.play && model.play.trump ? model.play.trump : null;
   const active = playableSeat(model) === seat;
   const legal = new Set(active && model.play ? legalCards(model.play, seat).map(cardKey) : []);
   let last: Suit | null = null;
-  return cards
-    .map((card, index) => {
-      const gap = last !== null && last !== card.suit;
-      last = card.suit;
-      const key = cardKey(card);
-      const playable = active && legal.has(key);
-      return cardHtml(card, {
-        mini,
-        roomy,
-        playable,
-        selected: model.selected === key,
-        dim: active && !playable,
-        trump: trump === card.suit,
-        gap,
-        index: mini && !roomy ? undefined : index,
-      });
-    })
+  const html = cards.map((card, index) => {
+    const gap = last !== null && last !== card.suit;
+    last = card.suit;
+    const key = cardKey(card);
+    const playable = active && legal.has(key);
+    return cardHtml(card, {
+      mini,
+      roomy,
+      playable,
+      selected: model.selected === key,
+      dim: active && !playable,
+      trump: trump === card.suit,
+      gap,
+      index: mini && !roomy ? undefined : index,
+    });
+  });
+  return { cards, html };
+}
+
+function handCards(model: Model, seat: Seat, mini: boolean, roomy = false): string {
+  return handCardList(model, seat, mini, roomy).html.join("");
+}
+
+/** Lengths of the runs of one suit, in the order the hand is shown. */
+export function suitRuns(cards: Card[]): number[] {
+  const runs: number[] = [];
+  let last: Suit | null = null;
+  for (const card of cards) {
+    if (card.suit === last) runs[runs.length - 1]! += 1;
+    else runs.push(1);
+    last = card.suit;
+  }
+  return runs;
+}
+
+/** Where to break a hand into two rows on a narrow screen: after this many suits, keeping the longer row short. */
+export function rowSplit(runs: number[]): number {
+  if (runs.length < 2) return runs.length;
+  const total = runs.reduce((a, b) => a + b, 0);
+  let best = 1;
+  let bestSize = Infinity;
+  let first = 0;
+  for (let i = 1; i < runs.length; i++) {
+    first += runs[i - 1]!;
+    const size = Math.max(first, total - first);
+    if (size < bestSize) {
+      bestSize = size;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** Fan sizes for the stylesheet: cards in the hand and suit breaks, so the fan always fits its width. */
+function fanVars(count: number, breaks: number, prefix: "n" | "r"): string {
+  return prefix === "n" ? `--n:${Math.max(count, 1)};--ng:${breaks}` : `--rn:${Math.max(count, 1)};--rg:${breaks}`;
+}
+
+function southFan(model: Model): string {
+  if (model.phase === "shuffle") {
+    const backs = Array.from({ length: 13 }, () => `<div class="card back"></div>`).join("");
+    return `<div class="fan" style="${fanVars(13, 0, "n")}"><div class="fan-row" style="${fanVars(13, 0, "r")}">${backs}</div></div>`;
+  }
+  const { cards, html } = handCardList(model, "S", false);
+  const runs = suitRuns(cards);
+  const split = rowSplit(runs);
+  const firstCount = runs.slice(0, split).reduce((a, b) => a + b, 0);
+  const rows = [
+    { html: html.slice(0, firstCount), runs: runs.slice(0, split) },
+    { html: html.slice(firstCount), runs: runs.slice(split) },
+  ].filter((row) => row.html.length > 0);
+  const body = rows
+    .map((row) => `<div class="fan-row" style="${fanVars(row.html.length, Math.max(0, row.runs.length - 1), "r")}">${row.html.join("")}</div>`)
     .join("");
+  return `<div class="fan" style="${fanVars(cards.length, Math.max(0, runs.length - 1), "n")}">${body}</div>`;
 }
 
 function seatBlock(model: Model, seat: Seat, where: "north" | "east" | "west"): string {
@@ -156,8 +213,9 @@ function seatBlock(model: Model, seat: Seat, where: "north" | "east" | "west"): 
   const dummy = review || (model.play?.dummy === seat && !!model.play.dummyVisible);
   const acting = playableSeat(model) === seat;
   const count = visibleCards(model, seat).length;
+  const shown = visibleCards(model, seat);
   const cards = dummy
-    ? `<div class="dummy ${where}${acting ? " roomy" : ""}">${handCards(model, seat, true, acting)}</div>`
+    ? `<div class="dummy ${where}${acting ? " roomy" : ""}" style="${fanVars(shown.length, Math.max(0, suitRuns(shown).length - 1), "n")}">${handCards(model, seat, true, acting)}</div>`
     : backStack(count, seatName(model.lang, seat));
   return `<div class="seat ${where} ${turn ? "turn" : ""}">
     <div class="plaque ${vul ? "vul" : ""}">
@@ -268,11 +326,48 @@ function biddingBox(model: Model): string {
   return `<div class="bidding-box">
     <p>${esc(text.yourCall)}</p>
     <div class="grid">${rows.join("")}</div>
-    <div class="calls">
+    ${callButtons(model.lang, canX, canXX)}
+  </div>`;
+}
+
+function callButtons(lang: Lang, canX: boolean, canXX: boolean): string {
+  const text = copy(lang);
+  return `<div class="calls">
       <button type="button" class="pass" data-action="call" data-call="pass">${esc(text.pass)}</button>
       <button type="button" class="double" data-action="call" data-call="double" ${canX ? "" : "disabled"}>${esc(text.double)}</button>
       <button type="button" class="redouble" data-action="call" data-call="redouble" ${canXX ? "" : "disabled"}>${esc(text.redouble)}</button>
-    </div>
+    </div>`;
+}
+
+/**
+ * The bidding box for small screens, shown above South's hand: tap a level, then a strain.
+ * It opens on the cheapest level you may bid, so the usual bid is one tap.
+ */
+export function compactBids(model: Model): string {
+  if (model.phase !== "bid" || !model.auction || model.auction.finished || turnOf(model.auction) !== "S") return "";
+  const legal = legalCalls(model.auction);
+  const allowed = new Set(legal.filter((call) => call.type === "bid").map((call) => (call.type === "bid" ? `${call.level}${call.strain}` : "")));
+  const canX = legal.some((call) => call.type === "double");
+  const canXX = legal.some((call) => call.type === "redouble");
+  const strains: Strain[] = ["C", "D", "H", "S", "NT"];
+  const open = [1, 2, 3, 4, 5, 6, 7].filter((level) => strains.some((strain) => allowed.has(`${level}${strain}`)));
+  const level = model.bidLevel && open.includes(model.bidLevel) ? model.bidLevel : open[0];
+  const levels = [1, 2, 3, 4, 5, 6, 7]
+    .map((n) => `<button type="button" class="lvl-pick${n === level ? " on" : ""}" data-action="bid-level" data-level="${n}" ${open.includes(n) ? "" : "disabled"} aria-pressed="${n === level}">${n}</button>`)
+    .join("");
+  const strainRow = level
+    ? strains
+        .map((strain) => {
+          const ok = allowed.has(`${level}${strain}`);
+          const red = strain === "H" || strain === "D" ? " red" : "";
+          const label = strain === "NT" ? "NT" : SUIT_GLYPH[strain];
+          return `<button type="button" class="bid${red}" data-action="bid" data-level="${level}" data-strain="${strain}" ${ok ? "" : "disabled"}>${level}${label}</button>`;
+        })
+        .join("")
+    : "";
+  return `<div class="bid-pad">
+    ${open.length ? `<div class="bid-levels">${levels}</div><div class="bid-strains">${strainRow}</div>` : ""}
+    ${callButtons(model.lang, canX, canXX)}
   </div>`;
 }
 
@@ -357,10 +452,7 @@ function southRail(model: Model): string {
   const actor = playableSeat(model);
   const bidding = model.phase === "bid" && !!model.auction && turnOf(model.auction) === "S" && !model.auction.finished;
   const yourTurn = actor === "S" || bidding;
-  const faceDown = model.phase === "shuffle";
-  const cards = faceDown
-    ? `<div class="fan">${Array.from({ length: 13 }, () => `<div class="card back"></div>`).join("")}</div>`
-    : `<div class="fan">${handCards(model, "S", false)}</div>`;
+  const cards = southFan(model);
   const playButton = model.selected && actor
     ? `<button type="button" class="primary play-selected" data-action="play-selected">${esc(text.playSelected)}</button>`
     : "";
@@ -373,6 +465,7 @@ function southRail(model: Model): string {
       ${vul ? `<b>${esc(text.vul)}</b>` : ""}
     </div>
     <p class="prompt" aria-live="polite">${esc(prompt(model))}</p>
+    ${compactBids(model)}
     ${playButton}
     ${cards}
   </div>`;
