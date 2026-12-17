@@ -1,4 +1,5 @@
 import { teamFromSpec, teamMatch, type BoardResult } from "./match";
+import { samplerStats } from "../src/engine/ai/sampler";
 
 /** The project has no Node type definitions; this is all the runner needs. */
 declare const process: { argv: string[] };
@@ -85,5 +86,8 @@ if (opts.json) {
   console.log(`Boards with a swing: ${summary.swings}`);
   console.log(`Thinking time per board: A ${summary.msPerBoard.a.toFixed(2)} ms, B ${summary.msPerBoard.b.toFixed(2)} ms`);
   console.log(`Slowest single decision: A ${summary.slowestMs.a.toFixed(0)} ms, B ${summary.slowestMs.b.toFixed(0)} ms`);
+  if (samplerStats.analysed > 0) {
+    console.log(`Endgame decisions analysed, both teams: ${samplerStats.analysed}, over budget (rules decided): ${samplerStats.overBudget}`);
+  }
   console.log(`Ran in ${seconds.toFixed(1)} s`);
 }

@@ -7,13 +7,14 @@ import { chooseCard, leadHint } from "./playCard";
 import { Solver } from "./solver";
 
 /**
- * Card play by sampled double-dummy analysis, for the last tricks of a deal.
+ * Card play by sampled double-dummy analysis, for the last eight tricks of a deal.
  *
  * The hidden cards are dealt at random many times, consistent with what this
  * player has seen: cards played, hands in view, and suits a player has shown out
  * of. Each layout is solved exactly, and the card that makes (or defeats) the
- * contract in the most layouts wins, with tricks as the tie-break. Earlier in the
- * deal, or if the solver runs out of budget, the rule-based robot decides.
+ * contract in the most layouts wins, with tricks as the tie-break. If the node or time
+ * budget runs out, the layouts solved so far decide, as long as there are a few.
+ * Earlier in the deal, or with too few layouts solved, the rule-based robot decides.
  *
  * Given the auction, layouts are checked against it: a hidden hand that would not
  * have made its player's calls under the robots' own bidding counts for less.
@@ -38,15 +39,23 @@ export interface SamplerOptions {
    * played so far. 0 ignores the play.
    */
   playReads: number;
+  /**
+   * Optional wall-clock limit for one decision, in milliseconds. Layouts are solved
+   * until it passes. Leave it out for repeatable results, as in the benchmark.
+   */
+  maxMs?: number;
 }
 
 export const DEFAULT_SAMPLER: SamplerOptions = {
-  endgameTricks: 6,
+  endgameTricks: 8,
   worlds: 12,
-  maxNodes: 400_000,
+  maxNodes: 900_000,
   candidates: 300,
   playReads: 60,
 };
+
+/** Fewest solved layouts worth deciding from when the budget runs out; below it, the rules decide. */
+const MIN_LAYOUTS = 4;
 
 /** The auction, which every player heard, and the vulnerability it was bid at. */
 export interface Bidding {
@@ -61,6 +70,9 @@ export interface Bidding {
  * make calls the rules would not, and those layouts must stay possible.
  */
 const MISMATCH_WEIGHT = 0.2;
+
+/** Running counts of endgame decisions and of those the rules took over, for the benchmark. */
+export const samplerStats = { analysed: 0, overBudget: 0 };
 
 export function chooseCardBySampling(
   view: PlayerView,
@@ -86,15 +98,20 @@ export function chooseCardBySampling(
   const layouts = chooseLayouts(view, hidden, rng, options, bidding);
   if (layouts.length === 0) return fallback();
 
+  samplerStats.analysed += 1;
   const made = new Map<string, number>();
   const tricks = new Map<string, number>();
   let budget = options.maxNodes;
   let total = 0;
+  let solved = 0;
+  const started = performance.now();
   for (const { hands, weight } of layouts) {
+    if (options.maxMs !== undefined && solved >= MIN_LAYOUTS && performance.now() - started > options.maxMs) break;
     const solver = new Solver({ hands, trump: view.trump, turn: view.turn, currentTrick: view.currentTrick });
     const each = solver.solveEach(budget);
-    if (!each) return fallback();
+    if (!each) break;
     budget -= solver.searched;
+    solved += 1;
     total += weight;
     for (const card of legal) {
       const key = cardKey(card);
@@ -104,6 +121,11 @@ export function chooseCardBySampling(
       const mine = mySide === declarerSide ? ours : remaining - ours;
       tricks.set(key, (tricks.get(key) ?? 0) + weight * mine);
     }
+  }
+
+  if (solved < MIN_LAYOUTS) {
+    samplerStats.overBudget += 1;
+    return fallback();
   }
 
   // Making (or defeating) the contract comes first; tricks only break ties.

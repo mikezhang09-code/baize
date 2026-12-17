@@ -72,7 +72,7 @@ const SAMPLER_KEYS: Record<string, keyof SamplerOptions> = {
 /**
  * A team by name: "baseline"; "play:" followed by comma-separated rule switches,
  * such as "play:smartDiscard=false,secondHandRuff=false"; or "sampler", optionally
- * "sampler:tricks=6,worlds=12,nodes=400000,candidates=300,reads=60"
+ * "sampler:tricks=8,worlds=12,nodes=900000,candidates=300,reads=60"
  * (candidates=0 ignores the bidding and the play; reads=0 ignores the play).
  */
 export function teamFromSpec(spec: string): Team {

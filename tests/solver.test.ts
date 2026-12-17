@@ -58,12 +58,12 @@ describe("double-dummy solver", () => {
     }
   });
 
-  it("agrees with plain minimax on four-trick endings", () => {
-    for (let seed = 300; seed <= 312; seed++) {
-      const state = endgame(seed, 4, seed % 2 ? "S" : "NT");
+  it("agrees with plain minimax on four-trick endings, in every strain", () => {
+    for (let seed = 300; seed <= 335; seed++) {
+      const state = endgame(seed, 4, (["NT", "S", "H", "D", "C"] as Strain[])[seed % 5]!);
       expect(solverFor(state).solve()! + nsTricks(state)).toBe(bruteForce(state));
     }
-  });
+  }, 30_000);
 
   it("gives up cleanly when the node budget runs out", () => {
     const state = endgame(7, 13, "NT");

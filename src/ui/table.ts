@@ -1,7 +1,7 @@
 import { tableAudio } from "../audio";
 import { chooseCall } from "../engine/ai/bid";
 import { leadHint } from "../engine/ai/playCard";
-import { chooseCardBySampling, type SamplerOptions } from "../engine/ai/sampler";
+import { chooseCardBySampling, DEFAULT_SAMPLER, type SamplerOptions } from "../engine/ai/sampler";
 import { applyCall, contractOf, createAuction, isLegalCall, turnOf } from "../engine/auction";
 import { createDeck, dealHands, shuffle } from "../engine/cards";
 import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from "../engine/play";
@@ -17,11 +17,12 @@ import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
 
 /**
- * Robots play the last six tricks by sampled double-dummy analysis, keeping the
- * layouts of the unseen cards that best fit the bidding and the cards played. The node budget keeps one
- * decision to a few hundred milliseconds; past it the rules decide.
+ * Robots play the last eight tricks by sampled double-dummy analysis, keeping the
+ * layouts of the unseen cards that best fit the bidding and the cards played. A
+ * decision stops solving new layouts after 350 ms, so a slower device solves fewer
+ * rather than keeping you waiting.
  */
-const TABLE_SAMPLER: SamplerOptions = { endgameTricks: 6, worlds: 12, maxNodes: 400_000, candidates: 300, playReads: 60 };
+const TABLE_SAMPLER: SamplerOptions = { ...DEFAULT_SAMPLER, maxMs: 350 };
 
 let model: Model = freshModel();
 let root: Element | null = null;

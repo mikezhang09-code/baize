@@ -9,7 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "preview": "vite preview",
-    "bench": "vite-node bench/run.ts --"
+    "bench": "vite-node bench/run.ts --",
+    "bench:solver": "vite-node bench/solver-speed.ts --"
   },
   "devDependencies": {
     "typescript": "^5.8.3",
