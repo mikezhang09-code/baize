@@ -17,10 +17,11 @@ import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
 
 /**
- * Robots play the last six tricks by sampled double-dummy analysis. The node budget
- * keeps one decision to a few hundred milliseconds; past it the rules decide.
+ * Robots play the last six tricks by sampled double-dummy analysis, keeping the
+ * layouts of the unseen cards that best fit the bidding. The node budget keeps one
+ * decision to a few hundred milliseconds; past it the rules decide.
  */
-const TABLE_SAMPLER: SamplerOptions = { endgameTricks: 6, worlds: 12, maxNodes: 400_000 };
+const TABLE_SAMPLER: SamplerOptions = { endgameTricks: 6, worlds: 12, maxNodes: 400_000, candidates: 300 };
 
 let model: Model = freshModel();
 let root: Element | null = null;
@@ -470,7 +471,8 @@ function safeRobotCard(): Card | null {
   try {
     const opening = model.play.tricks.length === 0 && model.play.currentTrick.length === 0;
     const hint = opening && model.auction ? leadHint(model.auction, model.play.openingLeader) : null;
-    const card = chooseCardBySampling(playerView(model.play), hint, TABLE_SAMPLER);
+    const bidding = model.auction && model.vulAtDeal ? { auction: model.auction, vul: model.vulAtDeal } : null;
+    const card = chooseCardBySampling(playerView(model.play), hint, TABLE_SAMPLER, bidding);
     if (legal.some((candidate) => candidate.suit === card.suit && candidate.rank === card.rank)) return card;
   } catch {
     /* The table must not freeze if the robot offers a card it cannot play. */

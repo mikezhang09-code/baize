@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { boardConditions, boardHands } from "../bench/match";
 import { chooseCall } from "../src/engine/ai/bid";
 import { chooseCard, leadHint } from "../src/engine/ai/playCard";
-import { chooseCardBySampling } from "../src/engine/ai/sampler";
+import { chooseCardBySampling, DEFAULT_SAMPLER, sampleLayouts, type Layout } from "../src/engine/ai/sampler";
 import { applyCall, contractOf, createAuction, turnOf } from "../src/engine/auction";
 import { cardKey } from "../src/engine/cards";
 import { applyPlay, legalPlays, playerView, startPlay } from "../src/engine/play";
-import type { PlayState } from "../src/engine/types";
+import type { Card, PlayState } from "../src/engine/types";
 
 /** A benchmark board bid and played by today's robots until the given trick. */
 function boardAtTrick(seed: number, board: number, trick: number): PlayState | null {
@@ -61,7 +61,46 @@ describe("sampled double-dummy play", () => {
   it("falls back to the rules when the solver budget is too small", () => {
     const state = boardAtTrick(1, 1, 10)!;
     const view = playerView(state);
-    const tiny = { endgameTricks: 6, worlds: 8, maxNodes: 10 };
+    const tiny = { endgameTricks: 6, worlds: 8, maxNodes: 10, candidates: 0 };
     expect(chooseCardBySampling(view, null, tiny)).toEqual(chooseCard(view));
   });
 });
+
+describe("layouts that fit the bidding", () => {
+  it("gives a hidden 1NT opener fifteen to seventeen points", () => {
+    let checked = 0;
+    for (let board = 1; board <= 400 && checked < 3; board++) {
+      const { dealer, vul } = boardConditions(board);
+      const hands = boardHands(6, board, dealer);
+      let auction = createAuction(dealer);
+      while (!auction.finished) {
+        const seat = turnOf(auction);
+        auction = applyCall(auction, chooseCall(seat, hands[seat], auction, vul));
+      }
+      const opening = auction.calls.find((entry) => entry.call.type !== "pass");
+      if (!opening || opening.call.type !== "bid" || opening.call.level !== 1 || opening.call.strain !== "NT") continue;
+      const state = boardAtTrick(6, board, 8);
+      if (!state) continue;
+      const view = playerView(state);
+      if (view.hands[opening.seat]) continue;
+      checked += 1;
+
+      const played = state.tricks.flatMap((trick) => trick.cards).filter((play) => play.seat === opening.seat);
+      const dealt = (layout: Layout) => [...layout.hands[opening.seat], ...played.map((play) => play.card)];
+      const fits = (layout: Layout) => {
+        const points = hcp(dealt(layout));
+        return points >= 15 && points <= 17;
+      };
+      const options = { ...DEFAULT_SAMPLER, worlds: 12 };
+      const weighted = sampleLayouts(view, options, { auction, vul });
+      const blind = sampleLayouts(view, { ...options, candidates: 0 });
+      expect(weighted.filter((layout) => layout.weight === 1).every(fits)).toBe(true);
+      expect(weighted.filter(fits).length).toBeGreaterThan(blind.filter(fits).length);
+    }
+    expect(checked).toBe(3);
+  });
+});
+
+function hcp(cards: Card[]): number {
+  return cards.reduce((sum, card) => sum + Math.max(0, card.rank - 10), 0);
+}

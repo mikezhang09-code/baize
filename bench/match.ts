@@ -1,6 +1,6 @@
 import { chooseCall } from "../src/engine/ai/bid";
 import { chooseCard, leadHint, PLAY_RULES } from "../src/engine/ai/playCard";
-import { chooseCardBySampling, DEFAULT_SAMPLER, type SamplerOptions } from "../src/engine/ai/sampler";
+import { chooseCardBySampling, DEFAULT_SAMPLER, type Bidding, type SamplerOptions } from "../src/engine/ai/sampler";
 import { applyCall, contractOf, createAuction, turnOf } from "../src/engine/auction";
 import { createDeck, dealHands, shuffle, sideOf } from "../src/engine/cards";
 import { applyPlay, declarerTrickCount, playerView, startPlay } from "../src/engine/play";
@@ -21,7 +21,7 @@ export interface Team {
   name: string;
   call(seat: Seat, hand: Card[], auction: AuctionState, vul: Record<Side, boolean>): Call;
   /** Decides from the acting player's view only, so no team can see a closed hand. */
-  card(view: PlayerView, partnerSuitHint: Suit | null): Card;
+  card(view: PlayerView, partnerSuitHint: Suit | null, bidding: Bidding): Card;
 }
 
 type Suit = Card["suit"];
@@ -57,7 +57,7 @@ export function sampler(options: Partial<SamplerOptions> = {}, name = "sampler")
   return {
     name,
     call: chooseCall,
-    card: (view, hint) => chooseCardBySampling(view, hint, settings),
+    card: (view, hint, bidding) => chooseCardBySampling(view, hint, settings, bidding),
   };
 }
 
@@ -65,12 +65,14 @@ const SAMPLER_KEYS: Record<string, keyof SamplerOptions> = {
   tricks: "endgameTricks",
   worlds: "worlds",
   nodes: "maxNodes",
+  candidates: "candidates",
 };
 
 /**
  * A team by name: "baseline"; "play:" followed by comma-separated rule switches,
  * such as "play:smartDiscard=false,secondHandRuff=false"; or "sampler", optionally
- * "sampler:tricks=6,worlds=24,nodes=600000".
+ * "sampler:tricks=6,worlds=12,nodes=400000,candidates=300"
+ * (candidates=0 ignores the bidding).
  */
 export function teamFromSpec(spec: string): Team {
   if (spec === "baseline") return baseline;
@@ -81,7 +83,9 @@ export function teamFromSpec(spec: string): Team {
       const field = key ? SAMPLER_KEYS[key] : undefined;
       const number = Number(value);
       if (!field) throw new Error(`unknown sampler setting "${key}"; known: ${Object.keys(SAMPLER_KEYS).join(", ")}`);
-      if (!Number.isInteger(number) || number < 1) throw new Error(`sampler setting ${key} needs a positive whole number`);
+      if (!Number.isInteger(number) || number < (field === "candidates" ? 0 : 1)) {
+        throw new Error(`sampler setting ${key} needs a whole number${field === "candidates" ? "" : " above zero"}`);
+      }
       options[field] = number;
     }
     return sampler(options, spec);
@@ -179,12 +183,13 @@ export function playTable(hands: Record<Seat, Card[]>, dealer: Seat, vul: Record
 
   let play = startPlay(contract, hands);
   const hint = leadHint(auction, play.openingLeader);
+  const bidding: Bidding = { auction, vul };
   for (let guard = 0; !play.finished; guard++) {
     if (guard > 60) throw new Error("play did not finish");
     const seat = play.turn;
     const opening = play.tricks.length === 0 && play.currentTrick.length === 0;
     const view = playerView(play);
-    play = applyPlay(play, clock(seat, () => teamOf(seat).card(view, opening ? hint : null)));
+    play = applyPlay(play, clock(seat, () => teamOf(seat).card(view, opening ? hint : null, bidding)));
   }
   const tricks = declarerTrickCount(play);
   return { contract, tricks, score: duplicateScore(contract, tricks, vul), ms, slowest };

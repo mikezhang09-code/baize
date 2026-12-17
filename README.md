@@ -15,7 +15,7 @@ npm run build
 
 ## How the robots play the endgame
 
-For the last six tricks the robots stop following rules and analyse. They deal the cards they cannot see at random a dozen times, consistent with every card played and every suit a player has shown out of, solve each layout exactly with a double-dummy solver (`src/engine/ai/solver.ts`), and play the card that makes or defeats the contract in the most layouts (`src/engine/ai/sampler.ts`). Before that, and whenever a position is too large for the solver's budget, the rules decide. Layouts are not yet weighted by the bidding.
+For the last six tricks the robots stop following rules and analyse. They deal the cards they cannot see at random a dozen times, consistent with every card played and every suit a player has shown out of, solve each layout exactly with a double-dummy solver (`src/engine/ai/solver.ts`), and play the card that makes or defeats the contract in the most layouts (`src/engine/ai/sampler.ts`). Layouts must also fit the auction: the robots deal a few hundred candidates, replay their own bidding system on each hidden hand, and solve the ones that would have made the calls actually heard, so a 1NT opener holds 15–17 and a player who passed holds no opening bid. A layout that explains fewer calls still counts, at a fifth of the weight per call, because the human at South may bid differently. Before that, and whenever a position is too large for the solver's budget, the rules decide.
 
 ## Measuring the robots
 
