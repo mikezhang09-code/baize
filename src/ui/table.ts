@@ -1,6 +1,7 @@
 import { tableAudio } from "../audio";
 import { chooseCall } from "../engine/ai/bid";
-import { chooseCard, leadHint } from "../engine/ai/playCard";
+import { leadHint } from "../engine/ai/playCard";
+import { chooseCardBySampling, type SamplerOptions } from "../engine/ai/sampler";
 import { applyCall, contractOf, createAuction, isLegalCall, turnOf } from "../engine/auction";
 import { createDeck, dealHands, shuffle } from "../engine/cards";
 import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from "../engine/play";
@@ -14,6 +15,12 @@ import { otherLang } from "./i18n";
 import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
+
+/**
+ * Robots play the last six tricks by sampled double-dummy analysis. The node budget
+ * keeps one decision to a few hundred milliseconds; past it the rules decide.
+ */
+const TABLE_SAMPLER: SamplerOptions = { endgameTricks: 6, worlds: 12, maxNodes: 400_000 };
 
 let model: Model = freshModel();
 let root: Element | null = null;
@@ -440,10 +447,18 @@ function advance(): void {
       paint();
       return;
     }
-    after(560, () => {
+    // Think first, then wait out whatever is left of the usual pause, so a robot
+    // that analyses the endgame does not feel slower than one that does not.
+    after(40, () => {
       if (model.phase !== "play" || !model.play) return;
+      const position = model.play;
+      const started = performance.now();
       const card = safeRobotCard();
-      if (card) commitCard(card);
+      const rest = Math.max(0, 520 - (performance.now() - started));
+      after(rest, () => {
+        if (model.phase !== "play" || model.play !== position) return;
+        if (card) commitCard(card);
+      });
     });
   }
 }
@@ -455,7 +470,7 @@ function safeRobotCard(): Card | null {
   try {
     const opening = model.play.tricks.length === 0 && model.play.currentTrick.length === 0;
     const hint = opening && model.auction ? leadHint(model.auction, model.play.openingLeader) : null;
-    const card = chooseCard(playerView(model.play), hint);
+    const card = chooseCardBySampling(playerView(model.play), hint, TABLE_SAMPLER);
     if (legal.some((candidate) => candidate.suit === card.suit && candidate.rank === card.rank)) return card;
   } catch {
     /* The table must not freeze if the robot offers a card it cannot play. */

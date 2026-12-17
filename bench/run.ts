@@ -84,5 +84,6 @@ if (opts.json) {
   console.log(`Different contract: ${summary.differentContract.boards} boards, ${sign(summary.differentContract.imps)} IMPs (mostly bidding)`);
   console.log(`Boards with a swing: ${summary.swings}`);
   console.log(`Thinking time per board: A ${summary.msPerBoard.a.toFixed(2)} ms, B ${summary.msPerBoard.b.toFixed(2)} ms`);
+  console.log(`Slowest single decision: A ${summary.slowestMs.a.toFixed(0)} ms, B ${summary.slowestMs.b.toFixed(0)} ms`);
   console.log(`Ran in ${seconds.toFixed(1)} s`);
 }

@@ -13,6 +13,10 @@ npm run build
 
 `npm test` runs the engine suite (deal, auction, play, rubber scoring, and robot legality). `npm run dev` opens the table.
 
+## How the robots play the endgame
+
+For the last six tricks the robots stop following rules and analyse. They deal the cards they cannot see at random a dozen times, consistent with every card played and every suit a player has shown out of, solve each layout exactly with a double-dummy solver (`src/engine/ai/solver.ts`), and play the card that makes or defeats the contract in the most layouts (`src/engine/ai/sampler.ts`). Before that, and whenever a position is too large for the solver's budget, the rules decide. Layouts are not yet weighted by the bidding.
+
 ## Measuring the robots
 
 `npm run bench` plays a seeded team match between two versions of the robots. Each board is played at two tables with the teams swapping seats, and it is scored as duplicate in IMPs, so the luck of the cards cancels out. The report gives IMPs per board with a 95% margin, and splits the swing into boards where both tables reached the same contract (the play) and boards where they did not (mostly the auction).
@@ -23,7 +27,7 @@ npm run bench -- --b play:smartDiscard=false --boards 8000   # switch off one ca
 npm run bench -- --b play:ruffInShortHand=false --seed 2 --verbose
 ```
 
-A team is `baseline` or `play:` followed by rule switches from `PLAY_RULES` in `src/engine/ai/playCard.ts`. `--json` prints the summary as JSON. A change to the robots should show a gain larger than its margin before it is kept. Robots choose cards from a `PlayerView` (`src/engine/play.ts`), which holds only the hands the player to act may see, so no team can look at a closed hand.
+A team is `baseline`, `play:` followed by rule switches from `PLAY_RULES` in `src/engine/ai/playCard.ts`, or `sampler` (optionally `sampler:tricks=6,worlds=12,nodes=400000`) for the endgame player described below. `--json` prints the summary as JSON. A change to the robots should show a gain larger than its margin before it is kept. Robots choose cards from a `PlayerView` (`src/engine/play.ts`), which holds only the hands the player to act may see, so no team can look at a closed hand.
 
 ## How a deal feels
 

@@ -1,5 +1,6 @@
 import { chooseCall } from "../src/engine/ai/bid";
 import { chooseCard, leadHint, PLAY_RULES } from "../src/engine/ai/playCard";
+import { chooseCardBySampling, DEFAULT_SAMPLER, type SamplerOptions } from "../src/engine/ai/sampler";
 import { applyCall, contractOf, createAuction, turnOf } from "../src/engine/auction";
 import { createDeck, dealHands, shuffle, sideOf } from "../src/engine/cards";
 import { applyPlay, declarerTrickCount, playerView, startPlay } from "../src/engine/play";
@@ -50,12 +51,41 @@ export function withPlayRules(name: string, overrides: Partial<PlayRules>): Team
   };
 }
 
+/** Today's robots, but the last tricks are played by sampled double-dummy analysis. */
+export function sampler(options: Partial<SamplerOptions> = {}, name = "sampler"): Team {
+  const settings = { ...DEFAULT_SAMPLER, ...options };
+  return {
+    name,
+    call: chooseCall,
+    card: (view, hint) => chooseCardBySampling(view, hint, settings),
+  };
+}
+
+const SAMPLER_KEYS: Record<string, keyof SamplerOptions> = {
+  tricks: "endgameTricks",
+  worlds: "worlds",
+  nodes: "maxNodes",
+};
+
 /**
- * A team by name: "baseline", or "play:" followed by comma-separated rule switches,
- * such as "play:smartDiscard=false,secondHandRuff=false".
+ * A team by name: "baseline"; "play:" followed by comma-separated rule switches,
+ * such as "play:smartDiscard=false,secondHandRuff=false"; or "sampler", optionally
+ * "sampler:tricks=6,worlds=24,nodes=600000".
  */
 export function teamFromSpec(spec: string): Team {
   if (spec === "baseline") return baseline;
+  if (spec === "sampler" || spec.startsWith("sampler:")) {
+    const options: Partial<SamplerOptions> = {};
+    for (const part of spec.slice(8).split(",").filter(Boolean)) {
+      const [key, value] = part.split("=");
+      const field = key ? SAMPLER_KEYS[key] : undefined;
+      const number = Number(value);
+      if (!field) throw new Error(`unknown sampler setting "${key}"; known: ${Object.keys(SAMPLER_KEYS).join(", ")}`);
+      if (!Number.isInteger(number) || number < 1) throw new Error(`sampler setting ${key} needs a positive whole number`);
+      options[field] = number;
+    }
+    return sampler(options, spec);
+  }
   if (spec.startsWith("play:")) {
     const overrides: Partial<PlayRules> = {};
     for (const part of spec.slice(5).split(",").filter(Boolean)) {
@@ -68,7 +98,7 @@ export function teamFromSpec(spec: string): Team {
     }
     return withPlayRules(spec, overrides);
   }
-  throw new Error(`unknown team "${spec}": use baseline or play:<rule>=<true|false>,...`);
+  throw new Error(`unknown team "${spec}": use baseline, play:<rule>=<true|false>,... or sampler[:tricks=,worlds=,nodes=]`);
 }
 
 const SEAT_ORDER: Seat[] = ["N", "E", "S", "W"];
@@ -119,16 +149,22 @@ export interface TableResult {
   score: number;
   /** Milliseconds each team spent deciding at this table. */
   ms: { ns: number; ew: number };
+  /** The slowest single decision by each team at this table, in milliseconds. */
+  slowest: { ns: number; ew: number };
 }
 
 /** Play one board with one team North-South and the other East-West. */
 export function playTable(hands: Record<Seat, Card[]>, dealer: Seat, vul: Record<Side, boolean>, ns: Team, ew: Team): TableResult {
   const ms = { ns: 0, ew: 0 };
+  const slowest = { ns: 0, ew: 0 };
   const teamOf = (seat: Seat) => (sideOf(seat) === "NS" ? ns : ew);
   const clock = <T>(seat: Seat, decide: () => T): T => {
     const start = performance.now();
     const value = decide();
-    ms[sideOf(seat) === "NS" ? "ns" : "ew"] += performance.now() - start;
+    const took = performance.now() - start;
+    const side = sideOf(seat) === "NS" ? "ns" : "ew";
+    ms[side] += took;
+    slowest[side] = Math.max(slowest[side], took);
     return value;
   };
 
@@ -139,7 +175,7 @@ export function playTable(hands: Record<Seat, Card[]>, dealer: Seat, vul: Record
     auction = applyCall(auction, clock(seat, () => teamOf(seat).call(seat, hands[seat], auction, vul)));
   }
   const contract = contractOf(auction);
-  if (!contract) return { contract: null, tricks: 0, score: 0, ms };
+  if (!contract) return { contract: null, tricks: 0, score: 0, ms, slowest };
 
   let play = startPlay(contract, hands);
   const hint = leadHint(auction, play.openingLeader);
@@ -151,7 +187,7 @@ export function playTable(hands: Record<Seat, Card[]>, dealer: Seat, vul: Record
     play = applyPlay(play, clock(seat, () => teamOf(seat).card(view, opening ? hint : null)));
   }
   const tricks = declarerTrickCount(play);
-  return { contract, tricks, score: duplicateScore(contract, tricks, vul), ms };
+  return { contract, tricks, score: duplicateScore(contract, tricks, vul), ms, slowest };
 }
 
 export interface BoardResult {
@@ -202,6 +238,8 @@ export interface MatchSummary {
   swings: number;
   /** Mean decision time per board for each team, in milliseconds. */
   msPerBoard: { a: number; b: number };
+  /** The slowest single decision by each team, in milliseconds. */
+  slowestMs: { a: number; b: number };
 }
 
 export function teamMatch(a: Team, b: Team, options: { boards: number; seed: number; onBoard?: (result: BoardResult) => void }): MatchSummary {
@@ -211,6 +249,7 @@ export function teamMatch(a: Team, b: Team, options: { boards: number; seed: num
   const same = { boards: 0, imps: 0 };
   const different = { boards: 0, imps: 0 };
   const ms = { a: 0, b: 0 };
+  const slowest = { a: 0, b: 0 };
   for (let board = 1; board <= options.boards; board++) {
     const result = playBoard(options.seed, board, a, b);
     options.onBoard?.(result);
@@ -222,6 +261,8 @@ export function teamMatch(a: Team, b: Team, options: { boards: number; seed: num
     bucket.imps += result.imps;
     ms.a += result.open.ms.ns + result.closed.ms.ew;
     ms.b += result.open.ms.ew + result.closed.ms.ns;
+    slowest.a = Math.max(slowest.a, result.open.slowest.ns, result.closed.slowest.ew);
+    slowest.b = Math.max(slowest.b, result.open.slowest.ew, result.closed.slowest.ns);
   }
   const n = options.boards;
   const mean = total / n;
@@ -238,5 +279,6 @@ export function teamMatch(a: Team, b: Team, options: { boards: number; seed: num
     differentContract: different,
     swings,
     msPerBoard: { a: ms.a / n, b: ms.b / n },
+    slowestMs: slowest,
   };
 }
