@@ -5,7 +5,10 @@ import { samplerStats } from "../src/engine/ai/sampler";
 declare const process: { argv: string[] };
 
 /**
- * npm run bench -- [--a <team>] [--b <team>] [--boards <n>] [--seed <n>] [--json] [--verbose]
+ * npm run bench -- [--a <team>] [--b <team>] [--boards <n>] [--seed <n>] [--bidding-only] [--json] [--verbose]
+ *
+ * --bidding-only plays a board only when the two tables reach different contracts:
+ * much faster, and right when the teams differ only in how they bid.
  *
  * Teams: "baseline" (today's robots) or "play:<rule>=<true|false>,..." to switch
  * card-play rules. Positive IMPs favour team A.
@@ -54,6 +57,7 @@ const started = performance.now();
 const summary = teamMatch(a, b, {
   boards,
   seed,
+  biddingOnly: opts["bidding-only"] === true,
   onBoard: opts.verbose
     ? (r) => {
         if (r.imps !== 0) {

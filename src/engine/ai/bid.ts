@@ -13,6 +13,28 @@ import { evaluate, suitHonors, supportPoints, type HandEval } from "./evaluate";
 
 const PASS: Call = { type: "pass" };
 
+/** Switches for each bidding improvement, so each can be measured on its own. */
+export const BID_RULES = {
+  /** Read our auction as uncontested only when our side opened, not after an overcall. */
+  ownAuctionOnly: true,
+  /** After we open and respond, keep bidding naturally when the opponents come in. */
+  competitiveContinuation: true,
+  /** Responder's SAYC ranges for the second bid hold over interference too. */
+  rangesOverInterference: true,
+  /** Reopen in the pass-out seat after their one-level opening and two passes. */
+  balancing: true,
+  /** Responder doubles an overcall to show the unbid major; opener answers it. */
+  negativeDouble: true,
+  /** Bid 6NT over 1NT or 2NT with the combined points, or invite with 4NT. */
+  notrumpSlams: true,
+  /** Open a shapely 10–11 when points plus the two longest suits reach 20. */
+  ruleOf20: true,
+  /** With a major fit and slam values, ask for aces with 4NT and bid six unless two are missing. */
+  blackwood: true,
+  /** Double for takeout with three cards in their suit, given 13+ and four cards in an unbid major. */
+  lightTakeout: true,
+};
+
 function bid(level: number, strain: Strain): Call {
   return { type: "bid", level, strain };
 }
@@ -103,6 +125,10 @@ function openingSuit(ev: HandEval): Suit {
   return ev.len.D >= 4 ? "D" : "C";
 }
 
+function SUITS_BY_LENGTH(ev: HandEval): number[] {
+  return ALL_SUITS.map((suit) => ev.len[suit]).sort((a, b) => b - a);
+}
+
 function opening(ev: HandEval, vulnerable: boolean): Call {
   const balancedNoFiveMajor =
     ev.balanced && ev.len.S < 5 && ev.len.H < 5;
@@ -130,7 +156,9 @@ function opening(ev: HandEval, vulnerable: boolean): Call {
       return bid(2, preemptSuit);
     }
   }
-  if (ev.hcp < 12) return PASS;
+  const lengths = SUITS_BY_LENGTH(ev);
+  const ruleOf20 = BID_RULES.ruleOf20 && ev.hcp >= 10 && ev.hcp + lengths[0]! + lengths[1]! >= 20;
+  if (ev.hcp < 12 && !ruleOf20) return PASS;
   return bid(1, openingSuit(ev));
 }
 
@@ -156,6 +184,8 @@ function respondToSuit(ev: HandEval, open: BidEntry, auction: AuctionState): Cal
     if (points < 6) return PASS;
     if (points <= 9) return orPass(exact(2, suit, auction));
     if (points <= 12) return orPass(exact(3, suit, auction) ?? exact(4, suit, auction));
+    // Opposite an opening bid, 19 support points with four trumps is enough to look for slam.
+    if (BID_RULES.blackwood && support >= 4 && points >= 20 && ev.hcp >= 17) return orPass(exact(4, "NT", auction));
     return orPass(exact(gameLevel(suit), suit, auction));
   }
   if ((suit === "C" || suit === "D") && support >= 5 && ev.hcp >= 6 && ev.hcp <= 9 && !fourCardMajor(ev)) {
@@ -214,6 +244,11 @@ function respondToOneNotrump(ev: HandEval, auction: AuctionState): Call {
   if ((fiveHearts || fiveSpades) && !staymanShape) {
     return orPass(exact(2, fiveHearts ? "D" : "H", auction));
   }
+  if (BID_RULES.notrumpSlams && ev.len.H < 4 && ev.len.S < 4) {
+    // 15–17 opposite: 33 between the hands is a small slam.
+    if (ev.hcp >= 18) return orPass(exact(6, "NT", auction));
+    if (ev.hcp >= 16 && ev.balanced) return orPass(exact(4, "NT", auction));
+  }
   if ((ev.len.H >= 4 || ev.len.S >= 4) && ev.hcp >= 8) return orPass(exact(2, "C", auction));
   if (ev.hcp >= 10) return orPass(exact(3, "NT", auction));
   if (ev.hcp >= 8) return orPass(exact(2, "NT", auction));
@@ -223,6 +258,11 @@ function respondToOneNotrump(ev: HandEval, auction: AuctionState): Call {
 function respondToTwoNotrump(ev: HandEval, auction: AuctionState): Call {
   if (ev.len.H >= 6) return orPass(exact(4, "H", auction) ?? exact(3, "H", auction));
   if (ev.len.S >= 6) return orPass(exact(4, "S", auction) ?? exact(3, "S", auction));
+  if (BID_RULES.notrumpSlams && ev.balanced) {
+    // 20–21 opposite.
+    if (ev.hcp >= 13) return orPass(exact(6, "NT", auction));
+    if (ev.hcp >= 11 && ev.hcp <= 12) return orPass(exact(4, "NT", auction));
+  }
   if (ev.hcp >= 4) return orPass(exact(3, "NT", auction));
   return PASS;
 }
@@ -256,17 +296,29 @@ function openerRebid(ev: HandEval, open: BidEntry, response: BidEntry, auction: 
     if (response.level === 2 && response.strain === "NT") {
       return ev.hcp >= 16 ? orPass(exact(3, "NT", auction)) : PASS;
     }
+    if (response.level === 4 && response.strain === "NT") {
+      return ev.hcp >= 16 ? orPass(exact(6, "NT", auction)) : PASS;
+    }
     return PASS;
   }
 
   if (open.level === 2 && open.strain === "C") {
+    const positive = !(response.level === 2 && response.strain === "D");
+    if (BID_RULES.notrumpSlams && positive && ev.hcp >= 25) {
+      // A positive response shows 8 or more: 33 between the hands.
+      const fit = response.strain !== "NT" && ev.len[response.strain as Suit] >= 3 ? response.strain : null;
+      return orPass(exact(6, fit ?? "NT", auction));
+    }
     if (ev.balanced && ev.hcp <= 24) return orPass(exact(2, "NT", auction) ?? exact(3, "NT", auction));
     if (ev.balanced) return orPass(exact(3, "NT", auction));
     const suit = openingSuit(ev);
     return orPass(cheapest(suit, auction));
   }
 
-  if (open.level === 2 && open.strain === "NT") return PASS;
+  if (open.level === 2 && open.strain === "NT") {
+    if (response.level === 4 && response.strain === "NT" && ev.hcp >= 21) return orPass(exact(6, "NT", auction));
+    return PASS;
+  }
 
   // 1m/1M – 2NT shows a balanced 13–15 with no fit. Bid the game.
   if (response.level === 2 && response.strain === "NT" && open.level === 1 && open.strain !== "NT") {
@@ -281,6 +333,9 @@ function openerRebid(ev: HandEval, open: BidEntry, response: BidEntry, auction: 
     const limit = response.level === open.level + 2 && !isGameLevel(response.level, response.strain);
     if (isGameLevel(response.level, response.strain)) {
       // Slam only in the agreed strain, and only at exactly six.
+      if (BID_RULES.blackwood && isMajor(open.strain) && response.level === 4 && ev.hcp >= 19) {
+        return orPass(exact(4, "NT", auction));
+      }
       if (ev.hcp >= 20 && response.level < 6) return orPass(exact(6, open.strain, auction));
       return PASS;
     }
@@ -363,6 +418,11 @@ function responderRebid(ev: HandEval, ours: BidEntry[], auction: AuctionState): 
   const rebid = ours[2]!;
 
   if (open.level === 1 && open.strain === "NT" && response.level === 2 && response.strain === "C") {
+    if (BID_RULES.notrumpSlams && ev.hcp >= 16) {
+      const fit = (rebid.strain === "H" || rebid.strain === "S") && ev.len[rebid.strain as Suit] >= 4 ? (rebid.strain as Suit) : null;
+      if (fit && ev.hcp >= 17) return orPass(exact(6, fit, auction));
+      if (!fit) return orPass(ev.hcp >= 18 ? exact(6, "NT", auction) : exact(4, "NT", auction));
+    }
     if (rebid.strain === "D") {
       if (ev.len.H >= 5 && ev.len.H >= ev.len.S) {
         return ev.hcp >= 10 ? orPass(exact(4, "H", auction)) : orPass(exact(3, "H", auction));
@@ -396,7 +456,10 @@ function responderRebid(ev: HandEval, ours: BidEntry[], auction: AuctionState): 
 
   if (open.level === 2 && open.strain === "C" && !isGameLevel(rebid.level, rebid.strain)) {
     // 2♣ forces to game unless opener rebid 2NT (22–24).
-    if (rebid.strain === "NT") return ev.hcp >= 3 ? orPass(exact(3, "NT", auction)) : PASS;
+    if (rebid.strain === "NT") {
+      if (BID_RULES.notrumpSlams && ev.hcp >= 10) return orPass(exact(6, "NT", auction));
+      return ev.hcp >= 3 ? orPass(exact(3, "NT", auction)) : PASS;
+    }
     const suit = rebid.strain as Suit;
     if (ev.len[suit] >= 3) return orPass(exact(gameLevel(suit), suit, auction));
     return orPass(exact(3, "NT", auction) ?? exact(gameLevel(suit), suit, auction));
@@ -461,11 +524,19 @@ function responderSecondSuitAuction(ev: HandEval, ours: BidEntry[], auction: Auc
   const open = ours[0]!;
   const response = ours[1]!;
   const rebid = ours[2]!;
+  if (
+    BID_RULES.blackwood && rebid.level === 4 && rebid.strain === response.strain && isMajor(rebid.strain) && ev.hcp >= 13
+  ) {
+    // Opener jumped to game in our major with 19–20: slam values opposite 13.
+    return orPass(exact(4, "NT", auction));
+  }
   if (isGameLevel(rebid.level, rebid.strain)) return PASS;
   const opened = open.strain as Suit;
   // These ranges hold only when the opponents stayed out. A rebid over their bid is
   // competition, not an invitation, so the older, cautious rules decide it.
-  if (bidHistory(auction).some((entry) => sideOf(entry.seat) !== sideOf(response.seat))) return null;
+  if (!BID_RULES.rangesOverInterference && bidHistory(auction).some((entry) => sideOf(entry.seat) !== sideOf(response.seat))) {
+    return null;
+  }
 
   // Partner re-raised after our single raise (1♥–2♥–3♥): accept with the top of the raise.
   if (response.strain === open.strain && response.level === open.level + 1) {
@@ -577,6 +648,16 @@ function openerThird(ev: HandEval, ours: BidEntry[], auction: AuctionState): Cal
     if (ev.hcp >= 16) return orPass(fit ? exact(4, transfer, auction) : exact(3, "NT", auction));
     return fit ? orPass(exact(3, transfer, auction)) : PASS;
   }
+  if (BID_RULES.notrumpSlams && notrumpOpener && last.level === 4 && last.strain === "NT") {
+    return ev.hcp >= 16 ? orPass(exact(6, "NT", auction)) : PASS;
+  }
+  if (BID_RULES.blackwood && open.level === 2 && open.strain === "C" && ev.hcp >= 27 && last.strain === rebid.strain && last.strain !== "NT") {
+    // 2♣, partner raised our suit, perhaps on very little: with 27 and a fit, ask if there is room.
+    return orPass(exact(4, "NT", auction) ?? exact(6, last.strain, auction));
+  }
+  if (BID_RULES.notrumpSlams && open.level === 2 && open.strain === "C" && ev.hcp >= 25 && last.strain === "NT" && last.level === 3) {
+    return orPass(exact(6, "NT", auction));
+  }
   if (isGameLevel(last.level, last.strain)) return PASS;
   const accept = notrumpOpener ? 16 : 14;
   // Invites: 1NT–2♣–2♥–3♥, or 1♦–1♠–2♠–3♠.
@@ -665,6 +746,8 @@ function competitive(
 
   const partnerDoubled = partnerHasLiveDouble(auction, seat);
   if (partnerDoubled && myBids.length === 0) {
+    // Leaving the double in with four trumps and 9+ beats bidding on, measured against
+    // demanding strong trumps for it; so does bidding past only their last suit.
     if (theirLast.strain !== "NT" && ev.len[theirLast.strain as Suit] >= 4 && ev.hcp >= 9 && theirLast.level <= 2) {
       return PASS;
     }
@@ -701,12 +784,20 @@ function competitive(
       );
       if (raised) return raised;
     }
+    if (BID_RULES.negativeDouble && partnerOpened) {
+      const negative = negativeDouble(ev, auction, partnerBid, theirLast, theirs);
+      if (negative) return negative;
+    }
     const over = lowestOvercall(ev, auction, theirLast);
     if (over && ev.hcp >= 10) return over;
     if (ev.hcp >= 8 && ev.balanced && theirLast.level === 1) {
       return orPass(exact(1, "NT", auction) ?? exact(2, "NT", auction));
     }
     return PASS;
+  }
+
+  if (BID_RULES.negativeDouble && weOpened && myBids.length === 1 && !partnerBid && partnerHasLiveDouble(auction, seat)) {
+    return answerNegativeDouble(ev, auction, myBids[0]!, theirLast);
   }
 
   // I bid, partner has not. Rebid a long suit once, and do not chase them to slam.
@@ -720,6 +811,10 @@ function competitive(
   }
 
   if (myBids.length === 0) {
+    if (BID_RULES.balancing && !partnerBid) {
+      const reopen = balance(ev, auction, theirs);
+      if (reopen) return reopen;
+    }
     // SAYC: 1NT overcall is 15–18 balanced with a guard in their suit.
     if (
       ev.balanced && ev.hcp >= 15 && ev.hcp <= 18 && theirLast.level === 1 && theirLast.strain !== "NT" &&
@@ -736,7 +831,9 @@ function competitive(
       theirLast.strain !== "NT" &&
       theirLast.level <= 2 &&
       ev.hcp >= 12 &&
-      ev.len[theirLast.strain as Suit] <= 2 &&
+      (ev.len[theirLast.strain as Suit] <= 2 ||
+        (BID_RULES.lightTakeout && ev.len[theirLast.strain as Suit] === 3 && ev.hcp >= 13 &&
+          others.some((suit) => (suit === "H" || suit === "S") && ev.len[suit] >= 4))) &&
       (supportsOthers || ev.hcp >= 17) &&
       isLegalCall(auction, { type: "double" })
     ) {
@@ -767,6 +864,139 @@ function competitive(
     if (raised) return raised;
   }
   return PASS;
+}
+
+/**
+ * In the pass-out seat after their one-level suit opening and two passes, act on
+ * about a king less than usual: partner, who passed, may hold the values.
+ */
+function balance(ev: HandEval, auction: AuctionState, theirs: BidEntry[]): Call | null {
+  const calls = auction.calls;
+  if (theirs.length !== 1 || calls.length < 3) return null;
+  const opened = theirs[0]!;
+  if (opened.level !== 1 || opened.strain === "NT") return null;
+  const lastTwo = calls.slice(-2);
+  if (!lastTwo.every((entry) => entry.call.type === "pass")) return null;
+  if (calls.some((entry) => entry.call.type === "double" || entry.call.type === "redouble")) return null;
+  const suit = opened.strain as Suit;
+  if (ev.balanced && ev.hcp >= 11 && ev.hcp <= 14 && stopper(ev, suit)) return exact(1, "NT", auction);
+  const others = ALL_SUITS.filter((candidate) => candidate !== suit);
+  if (ev.hcp >= 15 || (ev.hcp >= 9 && ev.len[suit] <= 2 && others.every((candidate) => ev.len[candidate] >= 3))) {
+    if (isLegalCall(auction, { type: "double" })) return { type: "double" };
+  }
+  const long = others.filter((candidate) => ev.len[candidate] >= 5).sort((a, b) => ev.len[b] - ev.len[a]);
+  for (const candidate of long) {
+    const call = cheapest(candidate, auction);
+    if (!call || call.type !== "bid") continue;
+    if (call.level === 1 && ev.hcp >= 7) return call;
+    if (call.level === 2 && ev.hcp >= 9) return call;
+  }
+  return null;
+}
+
+/**
+ * After partner's one-level opening and their suit overcall: double to show four
+ * cards in an unbid major (6+ points at the one level, 8+ at the two level) when
+ * there is no fit to raise and no long suit worth bidding.
+ */
+function negativeDouble(ev: HandEval, auction: AuctionState, opened: BidEntry, theirLast: BidEntry, theirs: BidEntry[]): Call | null {
+  if (opened.level !== 1 || opened.strain === "NT" || theirs.length !== 1) return null;
+  if (theirLast.strain === "NT" || theirLast.level > 2) return null;
+  if (!isLegalCall(auction, { type: "double" })) return null;
+  if (ev.hcp < (theirLast.level === 1 ? 6 : 8)) return null;
+  const unbidMajors = (["H", "S"] as Suit[]).filter((major) => major !== opened.strain && major !== theirLast.strain);
+  if (!unbidMajors.some((major) => ev.len[major] >= 4)) return null;
+  // A five-card major of our own with enough to bid it is shown directly.
+  if (unbidMajors.some((major) => ev.len[major] >= 5 && ev.hcp >= 10)) return null;
+  return { type: "double" };
+}
+
+/**
+ * Opener after partner's negative double: show the unbid major, rebid a long suit,
+ * bid notrump with their suit guarded, or defend with length and strength in it.
+ */
+function answerNegativeDouble(ev: HandEval, auction: AuctionState, opened: BidEntry, theirLast: BidEntry): Call {
+  const theirSuit = theirLast.strain === "NT" ? null : (theirLast.strain as Suit);
+  if (theirSuit && theirLast.level <= 2 && ev.len[theirSuit] >= 4 && suitHonors(ev, theirSuit) >= 2) return PASS;
+  const mine = opened.strain as Suit;
+  const strong = ev.hcp >= 16;
+  const majors = (["S", "H"] as Suit[]).filter((major) => major !== mine && major !== theirSuit && ev.len[major] >= 4);
+  for (const major of majors) {
+    const call = cheapest(major, auction);
+    if (call && call.type === "bid") {
+      const jump = strong ? exact(call.level + 1, major, auction) : null;
+      if (jump && jump.type === "bid" && jump.level < 4) return jump;
+      if (call.level <= 3) return call;
+    }
+  }
+  if (ev.len[mine] >= 6) {
+    const call = cheapest(mine, auction);
+    if (call && call.type === "bid" && call.level <= 3) return call;
+  }
+  if (theirSuit && stopper(ev, theirSuit) && ev.balanced) {
+    const nt = cheapest("NT", auction);
+    if (nt && nt.type === "bid" && nt.level <= (strong ? 3 : 2)) return nt;
+  }
+  const others = ALL_SUITS.filter((suit) => suit !== mine && suit !== theirSuit && ev.len[suit] >= 4);
+  for (const suit of others) {
+    const call = cheapest(suit, auction);
+    if (call && call.type === "bid" && call.level <= 2) return call;
+  }
+  if (ev.len[mine] >= 5) {
+    const call = cheapest(mine, auction);
+    if (call && call.type === "bid" && call.level <= 2) return call;
+  }
+  // Partner promised four in an unbid major: three cards will do at the cheapest level.
+  const three = (["S", "H"] as Suit[]).find((major) => major !== mine && major !== theirSuit && ev.len[major] >= 3);
+  const fallback = three ? cheapest(three, auction) : null;
+  return fallback && fallback.type === "bid" && fallback.level <= 2 ? fallback : PASS;
+}
+
+/**
+ * The agreed trump suit for Blackwood: the last suit both partners have bid, or the
+ * suit partner bid just before a jump to 4NT (1♥–4NT agrees hearts).
+ */
+function agreedSuit(ours: BidEntry[]): Suit | null {
+  const before = ours[ours.length - 1];
+  const implied = ours.length === 1 && before && before.strain !== "NT" ? (before.strain as Suit) : null;
+  if (implied) return implied;
+  for (let i = ours.length - 1; i >= 0; i--) {
+    const entry = ours[i]!;
+    if (entry.strain === "NT") continue;
+    if (ours.some((other) => other.seat !== entry.seat && other.strain === entry.strain)) return entry.strain as Suit;
+  }
+  return null;
+}
+
+/**
+ * Simple Blackwood, once a suit is agreed. Answer partner's 4NT with the number of
+ * aces (5♣ none or four, 5♦ one, 5♥ two, 5♠ three); after our own 4NT, bid six of
+ * the agreed suit unless two aces are missing, then stop at five. Returns null when
+ * the auction is not a Blackwood one, or the opponents have bid over it.
+ */
+function blackwoodCall(seat: Seat, ev: HandEval, auction: AuctionState, ours: BidEntry[]): Call | null {
+  const calls = auction.calls.filter((entry) => entry.call.type !== "pass");
+  const last = calls[calls.length - 1];
+  if (!last || sideOf(last.seat) !== sideOf(seat)) return null;
+  const fourNT = ours.findIndex((entry) => entry.level === 4 && entry.strain === "NT");
+  if (fourNT < 0) return null;
+  const trump = agreedSuit(ours.slice(0, fourNT));
+  if (!trump) return null;
+  const asker = ours[fourNT]!.seat;
+  const after = ours.slice(fourNT + 1);
+  const myAces = ev.ranks.S.concat(ev.ranks.H, ev.ranks.D, ev.ranks.C).filter((rank) => rank === 14).length;
+  if (asker === partnerOf(seat) && after.length === 0 && last.seat === asker) {
+    const answer: Strain = (["C", "D", "H", "S", "C"] as Strain[])[myAces]!;
+    return exact(5, answer, auction);
+  }
+  if (asker === seat && after.length === 1 && after[0]!.level === 5) {
+    const shown = ({ C: 0, D: 1, H: 2, S: 3 } as Record<string, number>)[after[0]!.strain] ?? 0;
+    const partnerAces = shown === 0 && myAces === 0 ? 4 : shown;
+    if (myAces + partnerAces <= 2) return exact(5, trump, auction) ?? PASS;
+    return exact(6, trump, auction) ?? PASS;
+  }
+  if (after.length >= 1) return PASS;
+  return null;
 }
 
 /** A raise that is allowed to outbid the opponents, and is never higher than game. */
@@ -854,8 +1084,33 @@ function selectCall(
   const iHaveBid = ours.some((entry) => entry.seat === seat);
   // Responding to partner's overcall is a competitive action. Treating it as an
   // opening bid made advancers jump to game opposite an eight-count.
-  if (theirs.length === 0 || (sideOf(last.seat) === sideOf(seat) && iHaveBid)) {
+  const weOpened = sideOf(history[0]!.seat) === sideOf(seat);
+  if (BID_RULES.blackwood) {
+    const aces = blackwoodCall(seat, ev, auction, ours);
+    if (aces) return aces;
+  }
+  if (theirs.length === 0 || (sideOf(last.seat) === sideOf(seat) && iHaveBid && (weOpened || !BID_RULES.ownAuctionOnly))) {
     return uncontested(seat, ev, ours, auction);
+  }
+  // We opened and partner answered, then they came in: go on as if they had not,
+  // when the natural call is still available.
+  if (BID_RULES.competitiveContinuation && weOpened && ours.length >= 2 && ours.some((entry) => entry.seat === partnerOf(seat))) {
+    const natural = uncontested(seat, ev, ours, auction);
+    const theirSuit = natural.type === "bid" && theirs.some((entry) => entry.strain === natural.strain);
+    if (natural.type === "bid" && !theirSuit && isLegalCall(auction, natural)) return natural;
+    // Opener whose natural rebid was in their suit: rebid a five-card suit, or notrump with a guard.
+    const open = ours[0]!;
+    if (open.seat === seat && ours.length === 2 && open.strain !== "NT" && ev.hcp >= 12) {
+      const theirLast = theirs[theirs.length - 1]!;
+      if (ev.balanced && theirLast.strain !== "NT" && stopper(ev, theirLast.strain as Suit)) {
+        const nt = cheapest("NT", auction);
+        if (nt && nt.type === "bid" && nt.level <= 2) return nt;
+      }
+      if (ev.len[open.strain as Suit] >= 5) {
+        const again = cheapest(open.strain, auction);
+        if (again && again.type === "bid" && again.level <= 3) return again;
+      }
+    }
   }
   return competitive(seat, ev, ours, theirs, auction);
 }

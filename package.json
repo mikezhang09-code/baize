@@ -10,7 +10,9 @@
     "test": "vitest run",
     "preview": "vite preview",
     "bench": "vite-node bench/run.ts --",
-    "bench:solver": "vite-node bench/solver-speed.ts --"
+    "bench:solver": "vite-node bench/solver-speed.ts --",
+    "bench:bidding": "vite-node bench/bidding-report.ts --",
+    "bench:auctions": "vite-node bench/auctions.ts --"
   },
   "devDependencies": {
     "typescript": "^5.8.3",

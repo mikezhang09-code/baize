@@ -1,4 +1,4 @@
-import { chooseCall } from "../src/engine/ai/bid";
+import { BID_RULES, chooseCall } from "../src/engine/ai/bid";
 import { chooseCard, leadHint, PLAY_RULES } from "../src/engine/ai/playCard";
 import { chooseCardBySampling, DEFAULT_SAMPLER, type Bidding, type SamplerOptions } from "../src/engine/ai/sampler";
 import { applyCall, contractOf, createAuction, turnOf } from "../src/engine/auction";
@@ -34,30 +34,46 @@ export const baseline: Team = {
   card: chooseCard,
 };
 
+type BidRules = typeof BID_RULES;
+
+/** Run one decision with some rule switches changed, and put them back after. */
+function withRules<T>(play: Partial<PlayRules>, bidding: Partial<BidRules>, decide: () => T): T {
+  const savedPlay = { ...PLAY_RULES };
+  const savedBid = { ...BID_RULES };
+  Object.assign(PLAY_RULES, play);
+  Object.assign(BID_RULES, bidding);
+  try {
+    return decide();
+  } finally {
+    Object.assign(PLAY_RULES, savedPlay);
+    Object.assign(BID_RULES, savedBid);
+  }
+}
+
 /** Today's robots with some card-play rules switched, for one decision at a time. */
 export function withPlayRules(name: string, overrides: Partial<PlayRules>): Team {
-  return {
-    name,
-    call: chooseCall,
-    card(state, hint) {
-      const saved = { ...PLAY_RULES };
-      Object.assign(PLAY_RULES, overrides);
-      try {
-        return chooseCard(state, hint);
-      } finally {
-        Object.assign(PLAY_RULES, saved);
-      }
-    },
-  };
+  return teamFromParts(name, null, overrides, {});
 }
 
 /** Today's robots, but the last tricks are played by sampled double-dummy analysis. */
 export function sampler(options: Partial<SamplerOptions> = {}, name = "sampler"): Team {
-  const settings = { ...DEFAULT_SAMPLER, ...options };
+  return teamFromParts(name, options, {}, {});
+}
+
+function teamFromParts(
+  name: string,
+  samplerOptions: Partial<SamplerOptions> | null,
+  play: Partial<PlayRules>,
+  bidding: Partial<BidRules>,
+): Team {
+  const settings = samplerOptions ? { ...DEFAULT_SAMPLER, ...samplerOptions } : null;
   return {
     name,
-    call: chooseCall,
-    card: (view, hint, bidding) => chooseCardBySampling(view, hint, settings, bidding),
+    // Bidding switches also hold while choosing a card: the endgame player replays the
+    // auction with the bidding rules to judge where the unseen cards lie.
+    call: (seat, hand, auction, vul) => withRules(play, bidding, () => chooseCall(seat, hand, auction, vul)),
+    card: (view, hint, bidding2) =>
+      withRules(play, bidding, () => (settings ? chooseCardBySampling(view, hint, settings, bidding2) : chooseCard(view, hint))),
   };
 }
 
@@ -69,42 +85,51 @@ const SAMPLER_KEYS: Record<string, keyof SamplerOptions> = {
   reads: "playReads",
 };
 
+function switches<T extends Record<string, boolean>>(text: string, known: T, kind: string): Partial<T> {
+  const out: Partial<Record<string, boolean>> = {};
+  for (const part of text.split(",").filter(Boolean)) {
+    const [key, value] = part.split("=");
+    if (!key || !(key in known)) throw new Error(`unknown ${kind} rule "${key}"; known: ${Object.keys(known).join(", ")}`);
+    if (value !== "true" && value !== "false") throw new Error(`rule ${key} needs =true or =false`);
+    out[key] = value === "true";
+  }
+  return out as Partial<T>;
+}
+
 /**
- * A team by name: "baseline"; "play:" followed by comma-separated rule switches,
- * such as "play:smartDiscard=false,secondHandRuff=false"; or "sampler", optionally
- * "sampler:tricks=8,worlds=12,nodes=900000,candidates=300,reads=60"
- * (candidates=0 ignores the bidding and the play; reads=0 ignores the play).
+ * A team by name, as parts joined by "/":
+ * - "baseline" (or "rules"): cards chosen by the rules alone;
+ * - "sampler", optionally "sampler:tricks=8,worlds=12,nodes=900000,candidates=300,reads=60",
+ *   for the endgame player (candidates=0 ignores the bidding and the play; reads=0 the play);
+ * - "play:smartDiscard=false,..." to switch card-play rules;
+ * - "bid:balancing=false,..." to switch bidding rules.
+ * For example "sampler/bid:slams=false". With no card part, the rules play the cards.
  */
 export function teamFromSpec(spec: string): Team {
+  let samplerOptions: Partial<SamplerOptions> | null = null;
+  let play: Partial<PlayRules> = {};
+  let bidding: Partial<BidRules> = {};
+  for (const part of spec.split("/")) {
+    if (part === "baseline" || part === "rules") continue;
+    if (part === "sampler" || part.startsWith("sampler:")) {
+      samplerOptions = {};
+      for (const setting of part.slice(8).split(",").filter(Boolean)) {
+        const [key, value] = setting.split("=");
+        const field = key ? SAMPLER_KEYS[key] : undefined;
+        const number = Number(value);
+        if (!field) throw new Error(`unknown sampler setting "${key}"; known: ${Object.keys(SAMPLER_KEYS).join(", ")}`);
+        const zeroOk = field === "candidates" || field === "playReads";
+        if (!Number.isInteger(number) || number < (zeroOk ? 0 : 1)) {
+          throw new Error(`sampler setting ${key} needs a whole number${zeroOk ? "" : " above zero"}`);
+        }
+        samplerOptions[field] = number;
+      }
+    } else if (part.startsWith("play:")) play = switches(part.slice(5), PLAY_RULES, "play");
+    else if (part.startsWith("bid:")) bidding = switches(part.slice(4), BID_RULES, "bid");
+    else throw new Error(`unknown team "${spec}": use baseline, sampler[:...], play:<rule>=<true|false>,... or bid:<rule>=<true|false>,..., joined by /`);
+  }
   if (spec === "baseline") return baseline;
-  if (spec === "sampler" || spec.startsWith("sampler:")) {
-    const options: Partial<SamplerOptions> = {};
-    for (const part of spec.slice(8).split(",").filter(Boolean)) {
-      const [key, value] = part.split("=");
-      const field = key ? SAMPLER_KEYS[key] : undefined;
-      const number = Number(value);
-      if (!field) throw new Error(`unknown sampler setting "${key}"; known: ${Object.keys(SAMPLER_KEYS).join(", ")}`);
-      const zeroOk = field === "candidates" || field === "playReads";
-      if (!Number.isInteger(number) || number < (zeroOk ? 0 : 1)) {
-        throw new Error(`sampler setting ${key} needs a whole number${zeroOk ? "" : " above zero"}`);
-      }
-      options[field] = number;
-    }
-    return sampler(options, spec);
-  }
-  if (spec.startsWith("play:")) {
-    const overrides: Partial<PlayRules> = {};
-    for (const part of spec.slice(5).split(",").filter(Boolean)) {
-      const [key, value] = part.split("=");
-      if (!key || !(key in PLAY_RULES)) {
-        throw new Error(`unknown play rule "${key}"; known: ${Object.keys(PLAY_RULES).join(", ")}`);
-      }
-      if (value !== "true" && value !== "false") throw new Error(`rule ${key} needs =true or =false`);
-      overrides[key as keyof PlayRules] = value === "true";
-    }
-    return withPlayRules(spec, overrides);
-  }
-  throw new Error(`unknown team "${spec}": use baseline, play:<rule>=<true|false>,... or sampler[:tricks=,worlds=,nodes=]`);
+  return teamFromParts(spec, samplerOptions, play, bidding);
 }
 
 const SEAT_ORDER: Seat[] = ["N", "E", "S", "W"];
@@ -213,9 +238,33 @@ function sameContract(a: Contract | null, b: Contract | null): boolean {
   return a.level === b.level && a.strain === b.strain && a.declarer === b.declarer && a.multiplier === b.multiplier;
 }
 
-export function playBoard(seed: number, board: number, a: Team, b: Team): BoardResult {
+/** The contract one table reaches, without playing it. */
+export function bidTable(hands: Record<Seat, Card[]>, dealer: Seat, vul: Record<Side, boolean>, ns: Team, ew: Team): Contract | null {
+  let auction = createAuction(dealer);
+  for (let guard = 0; !auction.finished; guard++) {
+    if (guard > 80) throw new Error("auction did not finish");
+    const seat = turnOf(auction);
+    const team = sideOf(seat) === "NS" ? ns : ew;
+    auction = applyCall(auction, team.call(seat, hands[seat], auction, vul));
+  }
+  return contractOf(auction);
+}
+
+/**
+ * Play one board at both tables. With biddingOnly, both auctions come first, and a
+ * board where both tables reach the same contract is scored as no swing without
+ * playing it: right when the teams differ only in their bidding.
+ */
+export function playBoard(seed: number, board: number, a: Team, b: Team, biddingOnly = false): BoardResult {
   const { dealer, vul } = boardConditions(board);
   const hands = boardHands(seed, board, dealer);
+  if (biddingOnly) {
+    const first = bidTable(hands, dealer, vul, a, b);
+    if (sameContract(first, bidTable(hands, dealer, vul, b, a))) {
+      const unplayed: TableResult = { contract: first, tricks: 0, score: 0, ms: { ns: 0, ew: 0 }, slowest: { ns: 0, ew: 0 } };
+      return { board, open: unplayed, closed: unplayed, imps: 0, sameContract: true };
+    }
+  }
   const open = playTable(hands, dealer, vul, a, b);
   const closed = playTable(hands, dealer, vul, b, a);
   return {
@@ -249,7 +298,11 @@ export interface MatchSummary {
   slowestMs: { a: number; b: number };
 }
 
-export function teamMatch(a: Team, b: Team, options: { boards: number; seed: number; onBoard?: (result: BoardResult) => void }): MatchSummary {
+export function teamMatch(
+  a: Team,
+  b: Team,
+  options: { boards: number; seed: number; biddingOnly?: boolean; onBoard?: (result: BoardResult) => void },
+): MatchSummary {
   let total = 0;
   let sumSquares = 0;
   let swings = 0;
@@ -258,7 +311,7 @@ export function teamMatch(a: Team, b: Team, options: { boards: number; seed: num
   const ms = { a: 0, b: 0 };
   const slowest = { a: 0, b: 0 };
   for (let board = 1; board <= options.boards; board++) {
-    const result = playBoard(options.seed, board, a, b);
+    const result = playBoard(options.seed, board, a, b, options.biddingOnly ?? false);
     options.onBoard?.(result);
     total += result.imps;
     sumSquares += result.imps * result.imps;

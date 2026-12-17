@@ -6,7 +6,7 @@ import { applyCall, createAuction } from "../src/engine/auction";
 import { createDeck, dealHands, parseCards, shuffle } from "../src/engine/cards";
 import { applyPlay, legalPlays, playerView, startPlay } from "../src/engine/play";
 import { contractedTrickScore } from "../src/engine/scoring";
-import type { Call, Card, PlayState, Seat, Suit } from "../src/engine/types";
+import type { Call, Card, PlayState, Seat, Strain, Suit } from "../src/engine/types";
 
 const NV = { NS: false, EW: false };
 
@@ -461,5 +461,58 @@ describe("robot table", () => {
       const total = rubber.above.NS + rubber.banked.NS + rubber.below.NS;
       expect(total).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("bidding in competition and toward slam", () => {
+  const after = (dealer: Seat, calls: string[]) => {
+    let auction = createAuction(dealer);
+    for (const text of calls) {
+      const call: Call =
+        text === "p" ? { type: "pass" } : text === "X" ? { type: "double" } : { type: "bid", level: +text[0]!, strain: text.slice(1) as Strain };
+      auction = applyCall(auction, call);
+    }
+    return auction;
+  };
+  const bid = (level: number, strain: Strain): Call => ({ type: "bid", level, strain });
+
+  it("opens a shapely ten-count by the rule of 20", () => {
+    expect(opening("AS KS 9S 7S 3S KH TH 8H 6H 4H 4D 9C 2C")).toEqual(bid(1, "S"));
+  });
+
+  it("makes a negative double, and opener shows the major", () => {
+    const overcall = after("N", ["1C", "1S"]);
+    expect(chooseCall("S", cards("8S 4S KH QH 8H 3H 9D 7D 5D 3D 2D JC 2C"), overcall, NV)).toEqual({ type: "double" });
+    const answer = after("N", ["1C", "1S", "X", "p"]);
+    expect(chooseCall("N", cards("AS 7S 3S AH JH 9H 4H 8D 6D KC QC 7C 4C"), answer, NV)).toEqual(bid(2, "H"));
+  });
+
+  it("reopens in the pass-out seat on a light hand short in their suit", () => {
+    const passedOut = after("E", ["1D", "p", "p"]);
+    expect(chooseCall("N", cards("KS 9S 7S 3S AH 8H 4H 2H 6D QC 9C 5C 3C"), passedOut, NV)).toEqual({ type: "double" });
+  });
+
+  it("bids 6NT over 1NT with the points, and invites with 4NT", () => {
+    const opened = after("N", ["1NT", "p"]);
+    expect(chooseCall("S", cards("AS 7S 3S KH QH 2H AD QD 9D 4D KC 7C 2C"), opened, NV)).toEqual(bid(6, "NT"));
+    expect(chooseCall("S", cards("AS 7S 3S KH QH 2H AD JD 9D 4D QC 7C 2C"), opened, NV)).toEqual(bid(4, "NT"));
+    const invited = after("N", ["1NT", "p", "4NT", "p"]);
+    expect(chooseCall("N", cards("KS QS 4S AH 5H 4H KD 7D 6D 5D AC 8C 3C"), invited, NV)).toEqual(bid(6, "NT"));
+    expect(chooseCall("N", cards("KS JS 4S AH 5H 4H KD 7D 6D 5D AC 8C 3C"), invited, NV)).toEqual({ type: "pass" });
+  });
+
+  it("asks for aces once a major is agreed, and stops at five missing two", () => {
+    const north = cards("AS KS 3S AH KH QH 9H 4H KD 5D 3D 7C 2C");
+    expect(chooseCall("N", north, after("N", ["1H", "p", "4H", "p"]), NV)).toEqual(bid(4, "NT"));
+    const asked = after("N", ["1H", "p", "4H", "p", "4NT", "p"]);
+    expect(chooseCall("S", cards("QS 7S 4S JH TH 6H 2H AD QD 9D KC QC 4C"), asked, NV)).toEqual(bid(5, "D"));
+    expect(chooseCall("N", north, after("N", ["1H", "p", "4H", "p", "4NT", "p", "5D", "p"]), NV)).toEqual(bid(6, "H"));
+    expect(chooseCall("N", north, after("N", ["1H", "p", "4H", "p", "4NT", "p", "5C", "p"]), NV)).toEqual(bid(5, "H"));
+  });
+
+  it("keeps bidding after an overcall over the response, but not in their suit", () => {
+    const call = chooseCall("W", cards("AS TS 7S 3S 4H AD JD 8D AC KC JC 9C 3C"), after("W", ["1C", "p", "1H", "1S"]), NV);
+    expect(call.type).toBe("bid");
+    expect(call).not.toMatchObject({ strain: "S" });
   });
 });
