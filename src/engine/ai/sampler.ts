@@ -1,9 +1,9 @@
 import { callsEqual } from "../auction";
 import { cardKey, createDeck, mulberry32, sideOf } from "../cards";
-import { legalPlays } from "../play";
+import { applyPlay, legalPlays, playerView, startPlay } from "../play";
 import { SEATS, type AuctionState, type Card, type PlayerView, type Seat, type Side, type Suit } from "../types";
 import { chooseCall } from "./bid";
-import { chooseCard } from "./playCard";
+import { chooseCard, leadHint } from "./playCard";
 import { Solver } from "./solver";
 
 /**
@@ -17,7 +17,8 @@ import { Solver } from "./solver";
  *
  * Given the auction, layouts are checked against it: a hidden hand that would not
  * have made its player's calls under the robots' own bidding counts for less.
- * Layouts are not yet weighted by the cards players chose to play.
+ * The layouts that fit the bidding best are then checked against the cards each
+ * hidden player chose in the tricks the rules decided, the same way.
  */
 
 export interface SamplerOptions {
@@ -32,9 +33,20 @@ export interface SamplerOptions {
    * solve. 0 ignores the bidding and solves the first layouts dealt.
    */
   candidates: number;
+  /**
+   * How many of the candidates that fit the bidding best to check against the cards
+   * played so far. 0 ignores the play.
+   */
+  playReads: number;
 }
 
-export const DEFAULT_SAMPLER: SamplerOptions = { endgameTricks: 6, worlds: 12, maxNodes: 400_000, candidates: 300 };
+export const DEFAULT_SAMPLER: SamplerOptions = {
+  endgameTricks: 6,
+  worlds: 12,
+  maxNodes: 400_000,
+  candidates: 300,
+  playReads: 60,
+};
 
 /** The auction, which every player heard, and the vulnerability it was bid at. */
 export interface Bidding {
@@ -43,7 +55,8 @@ export interface Bidding {
 }
 
 /**
- * How much a layout counts for each call a hidden player would not have made with it.
+ * How much a layout counts for each call, or card, a hidden player would not have
+ * chosen with it.
  * Not zero: the human at South, and robots in auctions the system does not cover,
  * make calls the rules would not, and those layouts must stay possible.
  */
@@ -122,9 +135,11 @@ export function sampleLayouts(view: PlayerView, options: SamplerOptions = DEFAUL
 }
 
 /**
- * The layouts to solve. With the auction, deal many candidates, count for each the
- * calls a hidden player would not have made holding it (by the robots' own system),
- * and solve those that fit the bidding best, each weighted by how well it fits.
+ * The layouts to solve. Deal many candidates and count, for each, the calls a hidden
+ * player would not have made holding it (by the robots' own bidding). Then, for the
+ * candidates that fit the bidding best, replay the play from the first trick and count
+ * the cards a hidden player's rules would not have chosen. Solve the layouts with the
+ * fewest misses, each weighted by how well it fits.
  */
 function chooseLayouts(
   view: PlayerView,
@@ -133,7 +148,7 @@ function chooseLayouts(
   options: SamplerOptions,
   bidding: Bidding | null,
 ): Layout[] {
-  if (!bidding || options.candidates <= 0) {
+  if (options.candidates <= 0) {
     const out: Layout[] = [];
     for (let i = 0; i < options.worlds; i++) {
       const hands = dealHidden(view, hidden, rng);
@@ -142,17 +157,54 @@ function chooseLayouts(
     return out;
   }
   const played = playedBy(view);
-  const scored: { hands: Record<Seat, Card[]>; misses: number }[] = [];
+  let scored: { hands: Record<Seat, Card[]>; misses: number }[] = [];
   for (let i = 0; i < Math.max(options.candidates, options.worlds); i++) {
     const hands = dealHidden(view, hidden, rng);
     if (!hands) continue;
     let misses = 0;
-    for (const seat of hidden) misses += callMisses(seat, [...hands[seat], ...played[seat]], bidding);
+    if (bidding) for (const seat of hidden) misses += callMisses(seat, [...hands[seat], ...played[seat]], bidding);
     scored.push({ hands, misses });
   }
-  // Stable sort keeps the random order among layouts that fit equally well.
+  // Stable sorts keep the random order among layouts that fit equally well.
   scored.sort((a, b) => a.misses - b.misses);
+  if (options.playReads > 0) {
+    scored = scored.slice(0, Math.max(options.playReads, options.worlds));
+    const hint = bidding ? leadHint(bidding.auction, view.openingLeader) : null;
+    for (const layout of scored) layout.misses += playMisses(view, layout.hands, played, new Set(hidden), hint, options);
+    scored.sort((a, b) => a.misses - b.misses);
+  }
   return scored.slice(0, options.worlds).map(({ hands, misses }) => ({ hands, weight: MISMATCH_WEIGHT ** misses }));
+}
+
+/**
+ * Replay the play so far on this layout and count the cards a hidden player chose that
+ * the rules would not have chosen holding it. Only tricks the rules decide are read:
+ * in the endgame the robots analyse instead, and that is too costly to replay.
+ */
+function playMisses(
+  view: PlayerView,
+  hands: Record<Seat, Card[]>,
+  played: Record<Seat, Card[]>,
+  hidden: Set<Seat>,
+  hint: Suit | null,
+  options: SamplerOptions,
+): number {
+  const dealt = {} as Record<Seat, Card[]>;
+  for (const seat of SEATS) dealt[seat] = [...hands[seat], ...played[seat]];
+  const sequence = [...view.tricks.flatMap((trick) => trick.cards), ...view.currentTrick];
+  const ruled = Math.max(0, 13 - options.endgameTricks) * 4;
+  let state = startPlay(view.contract, dealt);
+  let misses = 0;
+  for (let i = 0; i < sequence.length && i < ruled; i++) {
+    const { seat, card } = sequence[i]!;
+    const controller = seat === state.dummy ? view.contract.declarer : seat;
+    if (hidden.has(controller)) {
+      const choice = chooseCard(playerView(state), i === 0 ? hint : null);
+      if (choice.suit !== card.suit || choice.rank !== card.rank) misses += 1;
+    }
+    state = applyPlay(state, card);
+  }
+  return misses;
 }
 
 /** Calls this seat made that the robots' bidding would not have made with this hand. */

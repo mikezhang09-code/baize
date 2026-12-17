@@ -18,10 +18,10 @@ import { dealFileName, dealMarkdown } from "./dealRecord";
 
 /**
  * Robots play the last six tricks by sampled double-dummy analysis, keeping the
- * layouts of the unseen cards that best fit the bidding. The node budget keeps one
+ * layouts of the unseen cards that best fit the bidding and the cards played. The node budget keeps one
  * decision to a few hundred milliseconds; past it the rules decide.
  */
-const TABLE_SAMPLER: SamplerOptions = { endgameTricks: 6, worlds: 12, maxNodes: 400_000, candidates: 300 };
+const TABLE_SAMPLER: SamplerOptions = { endgameTricks: 6, worlds: 12, maxNodes: 400_000, candidates: 300, playReads: 60 };
 
 let model: Model = freshModel();
 let root: Element | null = null;

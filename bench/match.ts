@@ -66,13 +66,14 @@ const SAMPLER_KEYS: Record<string, keyof SamplerOptions> = {
   worlds: "worlds",
   nodes: "maxNodes",
   candidates: "candidates",
+  reads: "playReads",
 };
 
 /**
  * A team by name: "baseline"; "play:" followed by comma-separated rule switches,
  * such as "play:smartDiscard=false,secondHandRuff=false"; or "sampler", optionally
- * "sampler:tricks=6,worlds=12,nodes=400000,candidates=300"
- * (candidates=0 ignores the bidding).
+ * "sampler:tricks=6,worlds=12,nodes=400000,candidates=300,reads=60"
+ * (candidates=0 ignores the bidding and the play; reads=0 ignores the play).
  */
 export function teamFromSpec(spec: string): Team {
   if (spec === "baseline") return baseline;
@@ -83,8 +84,9 @@ export function teamFromSpec(spec: string): Team {
       const field = key ? SAMPLER_KEYS[key] : undefined;
       const number = Number(value);
       if (!field) throw new Error(`unknown sampler setting "${key}"; known: ${Object.keys(SAMPLER_KEYS).join(", ")}`);
-      if (!Number.isInteger(number) || number < (field === "candidates" ? 0 : 1)) {
-        throw new Error(`sampler setting ${key} needs a whole number${field === "candidates" ? "" : " above zero"}`);
+      const zeroOk = field === "candidates" || field === "playReads";
+      if (!Number.isInteger(number) || number < (zeroOk ? 0 : 1)) {
+        throw new Error(`sampler setting ${key} needs a whole number${zeroOk ? "" : " above zero"}`);
       }
       options[field] = number;
     }

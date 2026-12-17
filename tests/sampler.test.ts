@@ -50,7 +50,7 @@ describe("sampled double-dummy play", () => {
         state = applyPlay(state, card);
       }
     }
-  });
+  }, 30_000);
 
   it("leaves the early tricks to the rules", () => {
     const state = boardAtTrick(4, 3, 2)!;
@@ -61,7 +61,7 @@ describe("sampled double-dummy play", () => {
   it("falls back to the rules when the solver budget is too small", () => {
     const state = boardAtTrick(1, 1, 10)!;
     const view = playerView(state);
-    const tiny = { endgameTricks: 6, worlds: 8, maxNodes: 10, candidates: 0 };
+    const tiny = { endgameTricks: 6, worlds: 8, maxNodes: 10, candidates: 0, playReads: 0 };
     expect(chooseCardBySampling(view, null, tiny)).toEqual(chooseCard(view));
   });
 });
@@ -103,4 +103,49 @@ describe("layouts that fit the bidding", () => {
 
 function hcp(cards: Card[]): number {
   return cards.reduce((sum, card) => sum + Math.max(0, card.rank - 10), 0);
+}
+
+describe("layouts that fit the cards played", () => {
+  /** Share of hidden cards a layout places in the hand that really holds them, weighted. */
+  function accuracy(state: PlayState, layouts: Layout[]): number {
+    let right = 0;
+    let total = 0;
+    for (const layout of layouts) {
+      for (const seat of ["N", "E", "S", "W"] as const) {
+        if (playerView(state).hands[seat]) continue;
+        const real = new Set(state.hands[seat].map(cardKey));
+        for (const card of layout.hands[seat]) {
+          total += layout.weight;
+          if (real.has(cardKey(card))) right += layout.weight;
+        }
+      }
+    }
+    return right / total;
+  }
+
+  it("places the hidden cards closer to the real deal than the bidding alone", () => {
+    let withPlay = 0;
+    let biddingOnly = 0;
+    for (let board = 1; board <= 24; board++) {
+      const state = boardAtTrick(6, board, 8);
+      if (!state) continue;
+      const { vul } = boardConditions(board);
+      const view = playerView(state);
+      const bidding = { auction: auctionFor(6, board), vul };
+      withPlay += accuracy(state, sampleLayouts(view, DEFAULT_SAMPLER, bidding));
+      biddingOnly += accuracy(state, sampleLayouts(view, { ...DEFAULT_SAMPLER, playReads: 0 }, bidding));
+    }
+    expect(withPlay).toBeGreaterThan(biddingOnly);
+  }, 30_000);
+});
+
+function auctionFor(seed: number, board: number) {
+  const { dealer, vul } = boardConditions(board);
+  const hands = boardHands(seed, board, dealer);
+  let auction = createAuction(dealer);
+  while (!auction.finished) {
+    const seat = turnOf(auction);
+    auction = applyCall(auction, chooseCall(seat, hands[seat], auction, vul));
+  }
+  return auction;
 }
