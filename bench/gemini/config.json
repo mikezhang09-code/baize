@@ -1,6 +1,6 @@
 {
-  "boards": 20,
-  "seed": 1218,
+  "boards": 300,
+  "seed": 2026,
   "model": "gemini-decision-2",
   "fallbackModel": "gemini-decision-1",
   "concurrency": 3,
