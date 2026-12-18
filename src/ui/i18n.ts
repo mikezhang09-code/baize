@@ -85,6 +85,34 @@ export interface Copy {
   yourHand: string;
   dummyFan: string;
   playSelected: string;
+  suggest: string;
+  suggesting: string;
+  suggestTitle: string;
+  bidIt: string;
+  playIt: string;
+  explain: string;
+  explaining: string;
+  addKey: string;
+  hideAdvice: string;
+  coach: string;
+  coachEyebrow: string;
+  coachTitle: string;
+  coachLede: string;
+  keyLabel: string;
+  keyHelp: string;
+  modelLabel: string;
+  saveKey: string;
+  checkKey: string;
+  removeKey: string;
+  keySaved: string;
+  keyRemoved: string;
+  keyChecking: string;
+  keyWorks: string;
+  keyMissing: string;
+  keyFailed: string;
+  privacyTitle: string;
+  privacyKey: string;
+  privacyCards: string;
 }
 
 const EN: Copy = {
@@ -172,6 +200,34 @@ const EN: Copy = {
   yourHand: "Your own cards",
   dummyFan: "Dummy",
   playSelected: "Play this card",
+  suggest: "Suggest",
+  suggesting: "Baize is thinking…",
+  suggestTitle: "Baize suggests {move}",
+  bidIt: "Bid {call}",
+  playIt: "Play {card}",
+  explain: "Explain with Gemini",
+  explaining: "Gemini is thinking…",
+  addKey: "Add a Gemini key for a fuller explanation",
+  hideAdvice: "Hide",
+  coach: "Coach",
+  coachEyebrow: "Coach",
+  coachTitle: "Explanations from Gemini",
+  coachLede: "Suggest works without a key: Baize’s own engine picks the call or card and tells you why. With your own Google Gemini API key, Explain adds a fuller explanation in plain words.",
+  keyLabel: "Your Gemini API key",
+  keyHelp: "Get a free key at Google AI Studio.",
+  modelLabel: "Model",
+  saveKey: "Save",
+  checkKey: "Check key",
+  removeKey: "Remove key",
+  keySaved: "Saved in this browser.",
+  keyRemoved: "Key removed from this browser.",
+  keyChecking: "Checking…",
+  keyWorks: "The key works with {model}.",
+  keyMissing: "Paste a key first.",
+  keyFailed: "Gemini said: {error}",
+  privacyTitle: "What leaves this page",
+  privacyKey: "Your key is kept only in this browser and is sent only to Google, with each Explain request. Anyone using this browser can use it, so remove it on a shared computer. Google bills or limits your key, not Baize.",
+  privacyCards: "Each request carries only what you can see at the table: your hand, dummy once it is down, the auction and the cards played. Never a hidden hand.",
 };
 
 const ZH: Copy = {
@@ -259,6 +315,34 @@ const ZH: Copy = {
   yourHand: "你自己的牌",
   dummyFan: "明手",
   playSelected: "打出这张",
+  suggest: "建议",
+  suggesting: "白泽正在想…",
+  suggestTitle: "白泽建议：{move}",
+  bidIt: "叫 {call}",
+  playIt: "打出 {card}",
+  explain: "用 Gemini 详细讲解",
+  explaining: "Gemini 正在思考…",
+  addKey: "添加 Gemini 密钥，获得更详细的讲解",
+  hideAdvice: "收起",
+  coach: "教练",
+  coachEyebrow: "教练",
+  coachTitle: "Gemini 讲解",
+  coachLede: "“建议”不需要密钥：白泽自己的引擎选出叫品或出牌，并说明理由。填入你自己的 Google Gemini API 密钥后，“详细讲解”会用平实的话把道理讲清楚。",
+  keyLabel: "你的 Gemini API 密钥",
+  keyHelp: "在 Google AI Studio 免费申请一个密钥。",
+  modelLabel: "模型",
+  saveKey: "保存",
+  checkKey: "检查密钥",
+  removeKey: "删除密钥",
+  keySaved: "已保存在这个浏览器里。",
+  keyRemoved: "已从这个浏览器删除密钥。",
+  keyChecking: "正在检查…",
+  keyWorks: "密钥可以使用 {model}。",
+  keyMissing: "请先粘贴密钥。",
+  keyFailed: "Gemini 返回：{error}",
+  privacyTitle: "会发送什么",
+  privacyKey: "密钥只保存在这个浏览器里，只在每次“详细讲解”时发送给 Google。用这个浏览器的人都能用到它，所以在公用电脑上请删除。费用和限额记在你的密钥上，与白泽无关。",
+  privacyCards: "每次请求只包含你在牌桌上能看到的：你的牌、摊开后的明手、叫牌过程和已经打出的牌。从不发送看不到的牌。",
 };
 
 const DICT: Record<Lang, Copy> = { en: EN, zh: ZH };

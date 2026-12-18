@@ -1,0 +1,186 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { boardConditions, boardHands } from "../bench/match";
+import { chooseCall } from "../src/engine/ai/bid";
+import { adviseCall, advisePlay } from "../src/engine/ai/coach";
+import { chooseCard, leadHint } from "../src/engine/ai/playCard";
+import { chooseCardBySampling } from "../src/engine/ai/sampler";
+import { applyCall, contractOf, createAuction, turnOf } from "../src/engine/auction";
+import { cardKey, handDiagram, parseCards } from "../src/engine/cards";
+import { applyPlay, playerView, startPlay } from "../src/engine/play";
+import type { AuctionState, Call, Card, PlayState, Seat } from "../src/engine/types";
+import { SEATS } from "../src/engine/types";
+import { askGemini, callLines, callPrompt, playLines, playPrompt } from "../src/ui/coach";
+
+const NV = { NS: false, EW: false };
+
+function cards(text: string): Card[] {
+  return parseCards(text);
+}
+
+function auctionOf(dealer: Seat, calls: Call[]): AuctionState {
+  let auction = createAuction(dealer);
+  for (const call of calls) auction = applyCall(auction, call);
+  return auction;
+}
+
+const P: Call = { type: "pass" };
+const bid = (level: number, strain: "C" | "D" | "H" | "S" | "NT"): Call => ({ type: "bid", level, strain });
+
+/** A benchmark board bid and played by the robots up to the given trick, with its auction. */
+function board(seed: number, number: number, trick: number): { play: PlayState; auction: AuctionState } | null {
+  const { dealer, vul } = boardConditions(number);
+  const hands = boardHands(seed, number, dealer);
+  let auction = createAuction(dealer);
+  while (!auction.finished) {
+    const seat = turnOf(auction);
+    auction = applyCall(auction, chooseCall(seat, hands[seat], auction, vul));
+  }
+  const contract = contractOf(auction);
+  if (!contract) return null;
+  let play = startPlay(contract, hands);
+  const hint = leadHint(auction, play.openingLeader);
+  while (play.tricks.length < trick - 1) {
+    const opening = play.tricks.length === 0 && play.currentTrick.length === 0;
+    play = applyPlay(play, chooseCard(playerView(play), opening ? hint : null));
+  }
+  return { play, auction };
+}
+
+describe("the coach's call", () => {
+  it("suggests the robots' own call and says what it shows", () => {
+    const hand = cards("AS KS 7S 2S AH 9H 4H KD QD 5D 8C 6C 3C");
+    const advice = adviseCall("S", hand, createAuction("S"), NV);
+    expect(advice.call).toEqual(bid(1, "NT"));
+    expect(advice.hcp).toBe(16);
+    expect(advice.balanced).toBe(true);
+    expect(advice.meaning.kind).toBe("open-1nt");
+    expect(callLines("en", advice).join(" ")).toContain("15–17");
+    expect(callLines("zh", advice).join(" ")).toContain("15–17");
+  });
+
+  it("names Stayman, transfers and raises", () => {
+    const afterOneNotrump = auctionOf("N", [bid(1, "NT"), P]);
+    const stayman = adviseCall("S", cards("KS JS 7S 2S QH JH 4H 3H 5D 2D AC 6C 3C"), afterOneNotrump, NV);
+    expect(stayman.call).toEqual(bid(2, "C"));
+    expect(stayman.meaning.kind).toBe("stayman");
+    const transfer = adviseCall("S", cards("KS JS 7S 5S 2S 9H 4H 5D 3D 2D 8C 6C 3C"), afterOneNotrump, NV);
+    expect(transfer.call).toEqual(bid(2, "H"));
+    expect(transfer.meaning).toEqual({ kind: "transfer", suit: "S" });
+
+    const afterOneHeart = auctionOf("N", [bid(1, "H"), P]);
+    const raise = adviseCall("S", cards("9S 7S 2S KH 9H 4H 3H QD 5D 2D AC 6C 3C"), afterOneHeart, NV);
+    expect(raise.call).toEqual(bid(2, "H"));
+    expect(raise.meaning).toEqual({ kind: "raise", suit: "H" });
+  });
+});
+
+describe("the coach's card", () => {
+  it("plays the card the robots would, and reports the analysis behind it", () => {
+    const deal = board(1, 1, 10)!;
+    const view = playerView(deal.play);
+    const advice = advisePlay(view, null, null);
+    expect(cardKey(advice.card)).toBe(cardKey(chooseCardBySampling(view)));
+    expect(advice.source).toBe("analysis");
+    expect(advice.layouts).toBeGreaterThanOrEqual(4);
+    expect(advice.chosen).not.toBeNull();
+    expect(advice.chosen!.success).toBeGreaterThanOrEqual(advice.nextBest?.success ?? 0);
+    expect(playLines("en", advice).join(" ")).toMatch(/solved each one/);
+  });
+
+  it("leaves the early tricks to the rules, and says so", () => {
+    const deal = board(4, 3, 2)!;
+    const view = playerView(deal.play);
+    const advice = advisePlay(view, deal.auction, NV);
+    expect(advice.source).toBe("rules");
+    expect(advice.chosen).toBeNull();
+    expect(playLines("en", advice).join(" ")).toMatch(/card-play rules/);
+  });
+
+  it("knows a ruff from a discard, and who has shown out", () => {
+    const position = (south: string) => {
+      const hands: Record<Seat, Card[]> = {
+        N: cards("2H 9D 8D"),
+        E: cards("3H 7D 6D"),
+        S: cards(south),
+        W: cards("AH KH QH"),
+      };
+      // One spade by West: North leads a heart, dummy follows, and South has none.
+      let play = startPlay({ level: 1, strain: "S", declarer: "W", multiplier: 1 }, hands);
+      play = applyPlay(play, hands.N[0]!);
+      return applyPlay(play, hands.E[0]!);
+    };
+    const ruffing = position("5S 4S 3S");
+    const ruff = advisePlay(playerView(ruffing), null, null);
+    expect(ruff.role).toBe("ruff");
+    expect(advisePlay(playerView(position("2C 3C 4C")), null, null).role).toBe("discard");
+
+    const after = applyPlay(ruffing, ruff.card);
+    const declarer = advisePlay(playerView(after), null, null);
+    expect(declarer.declaring).toBe(true);
+    expect(declarer.voids).toEqual([{ seat: "S", suit: "H" }]);
+    // A three-card ending: the other spades were never dealt, so they count as unseen.
+    expect(declarer.hiddenTrumps).toBe(12);
+  });
+});
+
+describe("what Gemini is told", () => {
+  it("carries the player's own hand and dummy, never a hidden hand", () => {
+    for (const trick of [2, 6, 11]) {
+      const deal = board(2, 5, trick);
+      if (!deal) continue;
+      const view = playerView(deal.play);
+      const advice = advisePlay(view, deal.auction, NV);
+      const prompt = playPrompt("en", view, deal.auction, NV, advice);
+      for (const seat of SEATS) {
+        const shown = handDiagram(deal.play.hands[seat]).join("  ");
+        if (view.hands[seat]) expect(prompt).toContain(shown);
+        else expect(prompt).not.toContain(shown);
+      }
+      expect(prompt).toContain("Hidden from the player");
+      expect(prompt).toContain(`Baize suggests: `);
+    }
+  });
+
+  it("explains a call from South's hand and the auction alone", () => {
+    const hand = cards("AS KS 7S 2S AH 9H 4H KD QD 5D 8C 6C 3C");
+    const auction = createAuction("S");
+    const advice = adviseCall("S", hand, auction, NV);
+    const prompt = callPrompt("zh", hand, auction, NV, advice);
+    expect(prompt).toContain(handDiagram(hand).join("  "));
+    expect(prompt).toContain("Simplified Chinese");
+    expect(prompt).toContain("Baize suggests: 1NT");
+  });
+});
+
+describe("the Gemini client", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const reply = (status: number, body: unknown) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
+
+  it("sends the key in a header and returns the answer, without the model's thoughts", async () => {
+    const fetch = vi.fn(() =>
+      reply(200, { candidates: [{ content: { parts: [{ text: "thinking…", thought: true }, { text: "Lead the king." }] } }] }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const text = await askGemini({ key: "k-123", model: "gemini-3.8-flash" }, "Why?");
+    expect(text).toBe("Lead the king.");
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent");
+    expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("k-123");
+    expect(url).not.toContain("k-123");
+  });
+
+  it("asks again without a thinking level for a model that has none, and reports errors", async () => {
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(() => reply(400, { error: { message: "Thinking level is not supported for this model." } }))
+      .mockImplementationOnce(() => reply(200, { candidates: [{ content: { parts: [{ text: "Fine." }] } }] }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await askGemini({ key: "k", model: "older" }, "Why?")).toBe("Fine.");
+    expect(JSON.parse((fetch.mock.calls[1]![1] as RequestInit).body as string).generationConfig).toBeUndefined();
+
+    vi.stubGlobal("fetch", vi.fn(() => reply(400, { error: { message: "API key not valid." } })));
+    await expect(askGemini({ key: "bad", model: "gemini-3.8-flash" }, "Why?")).rejects.toThrow("API key not valid.");
+  });
+});

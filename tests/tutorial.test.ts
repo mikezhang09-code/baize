@@ -127,6 +127,12 @@ function modelForPlay(turnAfterWest: boolean): Model {
     reviewTrick: 0,
     confirmEnd: false,
     muted: true,
+    advice: null,
+    coachBusy: false,
+    explanation: null,
+    coachSettings: false,
+    gemini: { key: "", model: "gemini-3.8-flash" },
+    keyStatus: null,
   };
 }
 

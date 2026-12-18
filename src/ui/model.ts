@@ -1,4 +1,5 @@
 import type { AuctionState, Card, DealScore, PlayState, RubberState, Seat, Side } from "../engine/types";
+import { loadGemini, type Advice, type Explanation, type GeminiSettings } from "./coach";
 import type { Lang } from "./i18n";
 
 export type Phase = "intro" | "shuffle" | "bid" | "play" | "resolve" | "result" | "done";
@@ -41,6 +42,17 @@ export interface Model {
   muted: boolean;
   /** Level picked in the compact bidding box on small screens, before a strain is tapped. */
   bidLevel?: number | null;
+  /** Baize's suggestion for the player's current decision, if they asked. */
+  advice: Advice | null;
+  /** The suggestion is being worked out. */
+  coachBusy: boolean;
+  /** Gemini's longer explanation of the suggestion. */
+  explanation: Explanation | null;
+  /** The coach settings sheet, where the player keeps their own Gemini key. */
+  coachSettings: boolean;
+  gemini: GeminiSettings;
+  /** Result of the last key check or save, shown on the settings sheet. */
+  keyStatus: { tone: "ok" | "error" | "busy"; text: string } | null;
 }
 
 function initialLang(): Lang {
@@ -87,5 +99,11 @@ export function freshModel(): Model {
     confirmEnd: false,
     muted,
     bidLevel: null,
+    advice: null,
+    coachBusy: false,
+    explanation: null,
+    coachSettings: false,
+    gemini: loadGemini(),
+    keyStatus: null,
   };
 }

@@ -81,10 +81,39 @@ export function chooseCardBySampling(
   options: SamplerOptions = DEFAULT_SAMPLER,
   bidding: Bidding | null = null,
 ): Card {
+  return analyseCard(view, partnerSuitHint, options, bidding).card;
+}
+
+/** How one legal card fared across the layouts solved. */
+export interface CardOutcome {
+  card: Card;
+  /** Weighted share of layouts in which the viewer's side reaches its goal: making, or defeating, the contract. */
+  success: number;
+  /** Weighted average of the tricks the viewer's side takes from here on. */
+  tricks: number;
+}
+
+/** The card chosen, and why: forced, the rules, or analysis of sampled layouts. */
+export interface CardAnalysis {
+  card: Card;
+  source: "forced" | "rules" | "analysis";
+  /** Layouts solved; 0 unless the analysis decided. */
+  layouts: number;
+  /** Every legal card's result, best first; empty unless the analysis decided. */
+  outcomes: CardOutcome[];
+}
+
+/** The same decision as chooseCardBySampling, with the evidence behind it. */
+export function analyseCard(
+  view: PlayerView,
+  partnerSuitHint: Suit | null = null,
+  options: SamplerOptions = DEFAULT_SAMPLER,
+  bidding: Bidding | null = null,
+): CardAnalysis {
   const started = performance.now();
-  const fallback = () => chooseCard(view, partnerSuitHint);
+  const fallback = (): CardAnalysis => ({ card: chooseCard(view, partnerSuitHint), source: "rules", layouts: 0, outcomes: [] });
   const legal = legalPlays(view);
-  if (legal.length === 1) return legal[0]!;
+  if (legal.length === 1) return { card: legal[0]!, source: "forced", layouts: 0, outcomes: [] };
   const remaining = 13 - view.tricks.length;
   if (remaining > options.endgameTricks || !view.dummyVisible) return fallback();
 
@@ -139,10 +168,18 @@ export function chooseCardBySampling(
   };
   const best = Math.max(...legal.map(score));
   const top = legal.filter((card) => score(card) > best - 1e-9);
-  if (top.length === 1) return top[0]!;
+  const outcomes = legal
+    .map((card) => {
+      const key = cardKey(card);
+      const makes = (made.get(key) ?? 0) / total;
+      return { card, success: mySide === declarerSide ? makes : 1 - makes, tricks: (tricks.get(key) ?? 0) / total };
+    })
+    .sort((a, b) => b.success - a.success || b.tricks - a.tricks);
+  const decided = (card: Card): CardAnalysis => ({ card, source: "analysis", layouts: solved, outcomes });
+  if (top.length === 1) return decided(top[0]!);
   // Equal on every layout: let the rules choose among them, so the style stays familiar.
-  const rule = fallback();
-  return top.find((card) => card.suit === rule.suit && card.rank === rule.rank) ?? lowestOf(top);
+  const rule = fallback().card;
+  return decided(top.find((card) => card.suit === rule.suit && card.rank === rule.rank) ?? lowestOf(top));
 }
 
 export interface Layout {

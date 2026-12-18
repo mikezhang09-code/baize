@@ -1,20 +1,22 @@
 import { tableAudio } from "../audio";
 import { chooseCall } from "../engine/ai/bid";
+import { adviseCall, advisePlay } from "../engine/ai/coach";
 import { leadHint } from "../engine/ai/playCard";
 import { chooseCardBySampling, DEFAULT_SAMPLER, type SamplerOptions } from "../engine/ai/sampler";
 import { applyCall, contractOf, createAuction, isLegalCall, turnOf } from "../engine/auction";
-import { createDeck, dealHands, shuffle } from "../engine/cards";
+import { cardKey, createDeck, dealHands, shuffle } from "../engine/cards";
 import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from "../engine/play";
 import { abandonRubber, applyDeal, newRubber, totals, vulnerability } from "../engine/rubber";
 import { scoreDeal } from "../engine/scoring";
 import type { Call, Card, Seat, Strain } from "../engine/types";
 import { freshModel, type Model } from "./model";
-import { playableSeat, renderApp } from "./render";
+import { liveAdvice, playableSeat, renderApp } from "./render";
 import { suggestedGuide } from "./playbook";
-import { otherLang } from "./i18n";
+import { copy, fill, otherLang } from "./i18n";
 import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
+import { askGemini, callPrompt, checkGemini, decisionStamp, DEFAULT_GEMINI_MODEL, GeminiError, playPrompt, saveGemini } from "./coach";
 
 /**
  * Robots play the last ten tricks by sampled double-dummy analysis, keeping the
@@ -56,9 +58,15 @@ function paint(): void {
 
 function onKey(event: KeyboardEvent): void {
   const tag = event.target instanceof HTMLElement ? event.target.tagName : "";
+  if (model.coachSettings && tag === "INPUT" && (event.key === "Enter" || event.key === "Escape")) {
+    event.preventDefault();
+    if (event.key === "Enter") saveCoachSettings();
+    else closeReading();
+    return;
+  }
   if (tag === "INPUT" || tag === "TEXTAREA") return;
   if (event.key === "Escape") {
-    if (model.playbook || model.rules || model.convention || model.tutorial) {
+    if (reading()) {
       event.preventDefault();
       closeReading();
       return;
@@ -84,7 +92,7 @@ function onKey(event: KeyboardEvent): void {
     paint();
     return;
   }
-  if (model.playbook || model.rules || model.convention || model.tutorial) return;
+  if (reading()) return;
   if (event.key === "Enter" && model.selected && model.phase === "play") {
     event.preventDefault();
     playSelected();
@@ -97,7 +105,7 @@ function onKey(event: KeyboardEvent): void {
 }
 
 function reading(): boolean {
-  return model.playbook || model.rules || model.convention || model.tutorial;
+  return model.playbook || model.rules || model.convention || model.tutorial || model.coachSettings;
 }
 
 function openPlaybook(): void {
@@ -114,6 +122,8 @@ function closeReading(): void {
   model.rules = false;
   model.convention = false;
   model.tutorial = false;
+  model.coachSettings = false;
+  model.keyStatus = null;
   paint();
 }
 
@@ -181,6 +191,49 @@ function onClick(event: Event): void {
     return;
   }
   if (action === "noop") return;
+  if (action === "suggest") {
+    suggest();
+    return;
+  }
+  if (action === "hide-advice") {
+    forgetAdvice();
+    paint();
+    return;
+  }
+  if (action === "bid-suggested") {
+    const advice = liveAdvice(model);
+    if (advice?.kind === "call") submitCall(advice.advice.call);
+    return;
+  }
+  if (action === "explain") {
+    void explain();
+    return;
+  }
+  if (action === "open-coach") {
+    model.coachSettings = true;
+    model.keyStatus = null;
+    paint();
+    return;
+  }
+  if (action === "close-coach") {
+    closeReading();
+    return;
+  }
+  if (action === "coach-save") {
+    saveCoachSettings();
+    return;
+  }
+  if (action === "coach-check") {
+    void checkCoachKey();
+    return;
+  }
+  if (action === "coach-remove") {
+    model.gemini = { key: "", model: model.gemini.model };
+    saveGemini(model.gemini);
+    model.keyStatus = { tone: "ok", text: copy(model.lang).keyRemoved };
+    paint();
+    return;
+  }
   if (action === "lang") {
     model.lang = otherLang(model.lang);
     try {
@@ -409,6 +462,7 @@ function startDeal(): void {
   model.reviewTrick = 0;
   model.sheetOpen = false;
   model.confirmEnd = false;
+  forgetAdvice();
   model.phase = "shuffle";
   tableAudio.shuffle();
   paint();
@@ -426,6 +480,7 @@ function submitCall(call: Call): void {
   if (!isLegalCall(model.auction, call)) return;
   model.auction = applyCall(model.auction, call);
   model.bidLevel = null;
+  forgetAdvice();
   tableAudio.call(call);
   paint();
   advance();
@@ -538,6 +593,7 @@ function commitCard(card: Card): void {
   const position = model.play.currentTrick.length;
   model.play = applyPlay(model.play, card);
   model.selected = null;
+  forgetAdvice();
   tableAudio.snap(position);
   if (model.play.tricks.length > before) {
     model.phase = "resolve";
@@ -598,4 +654,110 @@ function finishDeal(score: ReturnType<typeof scoreDeal>): void {
     window.setTimeout(() => tableAudio.rubber(), 700);
   }
   paint();
+}
+
+function forgetAdvice(): void {
+  model.advice = null;
+  model.explanation = null;
+  model.coachBusy = false;
+}
+
+/** Work out Baize's suggestion for the player's call or card, from what they can see. */
+function suggest(): void {
+  if (model.coachBusy) return;
+  if (model.phase === "bid" && model.auction && model.hands && model.vulAtDeal) {
+    if (model.auction.finished || turnOf(model.auction) !== "S") return;
+    const advice = adviseCall("S", model.hands.S, model.auction, model.vulAtDeal);
+    model.advice = { kind: "call", stamp: decisionStamp(model.auction, null), advice };
+    model.explanation = null;
+    // On small screens, open the bidding pad at the suggested level.
+    if (advice.call.type === "bid") model.bidLevel = advice.call.level;
+    paint();
+    return;
+  }
+  if (model.phase !== "play" || !model.play || !playableSeat(model)) return;
+  model.coachBusy = true;
+  paint();
+  const position = model.play;
+  // Let the busy state show before the analysis takes the main thread.
+  window.setTimeout(() => {
+    if (model.play !== position || model.phase !== "play") {
+      model.coachBusy = false;
+      return;
+    }
+    const advice = advisePlay(playerView(position), model.auction, model.vulAtDeal, TABLE_SAMPLER);
+    model.coachBusy = false;
+    model.advice = { kind: "card", stamp: decisionStamp(model.auction, position), advice };
+    model.explanation = null;
+    model.selected = cardKey(advice.card);
+    tableAudio.select();
+    paint();
+  }, 30);
+}
+
+/** Ask Gemini, with the player's own key, to explain the suggestion in words. */
+async function explain(): Promise<void> {
+  const advice = liveAdvice(model);
+  if (!advice || !model.auction) return;
+  if (!model.gemini.key) {
+    model.coachSettings = true;
+    paint();
+    return;
+  }
+  let prompt: string;
+  if (advice.kind === "call") {
+    if (!model.hands || !model.vulAtDeal) return;
+    prompt = callPrompt(model.lang, model.hands.S, model.auction, model.vulAtDeal, advice.advice);
+  } else {
+    if (!model.play) return;
+    prompt = playPrompt(model.lang, playerView(model.play), model.auction, model.vulAtDeal, advice.advice);
+  }
+  const stamp = advice.stamp;
+  model.explanation = { stamp, state: "loading", text: "" };
+  paint();
+  let result: { state: "done" | "error"; text: string };
+  try {
+    result = { state: "done", text: await askGemini(model.gemini, prompt) };
+  } catch (error) {
+    result = { state: "error", text: error instanceof GeminiError ? error.message : String(error) };
+  }
+  // The player may have moved on while Gemini was thinking.
+  if (model.explanation?.stamp !== stamp || liveAdvice(model)?.stamp !== stamp) return;
+  model.explanation = { stamp, ...result };
+  paint();
+}
+
+function readCoachInputs(): void {
+  const key = root?.querySelector<HTMLInputElement>("#gemini-key")?.value.trim() ?? model.gemini.key;
+  const name = root?.querySelector<HTMLInputElement>("#gemini-model")?.value.trim() || DEFAULT_GEMINI_MODEL;
+  model.gemini = { key, model: name };
+}
+
+function saveCoachSettings(): void {
+  readCoachInputs();
+  saveGemini(model.gemini);
+  const text = copy(model.lang);
+  model.keyStatus = { tone: "ok", text: model.gemini.key ? text.keySaved : text.keyRemoved };
+  paint();
+}
+
+async function checkCoachKey(): Promise<void> {
+  readCoachInputs();
+  const text = copy(model.lang);
+  if (!model.gemini.key) {
+    model.keyStatus = { tone: "error", text: text.keyMissing };
+    paint();
+    return;
+  }
+  model.keyStatus = { tone: "busy", text: text.keyChecking };
+  paint();
+  const settings = model.gemini;
+  try {
+    await checkGemini(settings);
+    saveGemini(settings);
+    model.keyStatus = { tone: "ok", text: `${fill(text.keyWorks, { model: settings.model })} ${text.keySaved}` };
+  } catch (error) {
+    model.keyStatus = { tone: "error", text: fill(text.keyFailed, { error: error instanceof Error ? error.message : String(error) }) };
+  }
+  if (model.coachSettings) paint();
 }

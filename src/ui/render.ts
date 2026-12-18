@@ -4,6 +4,7 @@ import { legalPlays as legalCards } from "../engine/play";
 import { totals } from "../engine/rubber";
 import type { Call, Card, Seat, Strain, Suit } from "../engine/types";
 import { SEATS } from "../engine/types";
+import { adviceTitle, callLines, decisionStamp, DEFAULT_GEMINI_MODEL, playLines, type Advice } from "./coach";
 import { agreementOverlay, rulesOverlay } from "./guides";
 import { copy, fill, type Lang } from "./i18n";
 import type { Model } from "./model";
@@ -318,7 +319,8 @@ function biddingBox(model: Model): string {
       const ok = allowed.has(`${level}${strain}`);
       const red = strain === "H" || strain === "D" ? " red" : "";
       const label = strain === "NT" ? "NT" : SUIT_GLYPH[strain];
-      return `<button type="button" class="bid${red}" data-action="bid" data-level="${level}" data-strain="${strain}" ${ok ? "" : "disabled"}>${level}${label}</button>`;
+      const hint = suggestedCall(model) === `${level}${strain}` ? " suggested" : "";
+      return `<button type="button" class="bid${red}${hint}" data-action="bid" data-level="${level}" data-strain="${strain}" ${ok ? "" : "disabled"}>${level}${label}</button>`;
     });
     rows.push(`<span class="lvl">${level}</span>${buttons.join("")}`);
   }
@@ -326,17 +328,125 @@ function biddingBox(model: Model): string {
   return `<div class="bidding-box">
     <p>${esc(text.yourCall)}</p>
     <div class="grid">${rows.join("")}</div>
-    ${callButtons(model.lang, canX, canXX)}
+    ${callButtons(model.lang, canX, canXX, suggestedCall(model))}
   </div>`;
 }
 
-function callButtons(lang: Lang, canX: boolean, canXX: boolean): string {
+function callButtons(lang: Lang, canX: boolean, canXX: boolean, suggested: string | null = null): string {
   const text = copy(lang);
+  const hint = (kind: string) => (suggested === kind ? " suggested" : "");
   return `<div class="calls">
-      <button type="button" class="pass" data-action="call" data-call="pass">${esc(text.pass)}</button>
-      <button type="button" class="double" data-action="call" data-call="double" ${canX ? "" : "disabled"}>${esc(text.double)}</button>
-      <button type="button" class="redouble" data-action="call" data-call="redouble" ${canXX ? "" : "disabled"}>${esc(text.redouble)}</button>
+      <button type="button" class="pass${hint("pass")}" data-action="call" data-call="pass">${esc(text.pass)}</button>
+      <button type="button" class="double${hint("double")}" data-action="call" data-call="double" ${canX ? "" : "disabled"}>${esc(text.double)}</button>
+      <button type="button" class="redouble${hint("redouble")}" data-action="call" data-call="redouble" ${canXX ? "" : "disabled"}>${esc(text.redouble)}</button>
     </div>`;
+}
+
+/** The suggestion for the decision in front of the player, or null if there is none or it is stale. */
+export function liveAdvice(model: Model): Advice | null {
+  const advice = model.advice;
+  if (!advice) return null;
+  const now = model.phase === "bid" ? decisionStamp(model.auction, null) : model.phase === "play" ? decisionStamp(model.auction, model.play) : "";
+  return advice.stamp === now ? advice : null;
+}
+
+/** The suggested call as the bidding box names it: "1S", "pass", "double" or "redouble". */
+function suggestedCall(model: Model): string | null {
+  const advice = liveAdvice(model);
+  if (!advice || advice.kind !== "call") return null;
+  const call = advice.advice.call;
+  return call.type === "bid" ? `${call.level}${call.strain}` : call.type;
+}
+
+/** Explanation text from Gemini: escaped, with paragraphs, simple bullets and **bold** kept. */
+function explanationHtml(text: string): string {
+  const inline = (line: string) => esc(line).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  const blocks: string[] = [];
+  let bullets: string[] = [];
+  const flush = () => {
+    if (bullets.length) blocks.push(`<ul>${bullets.map((item) => `<li>${inline(item)}</li>`).join("")}</ul>`);
+    bullets = [];
+  };
+  for (const raw of text.split(/\n/)) {
+    const line = raw.trim();
+    const bullet = /^[-*•]\s+(.*)$/.exec(line);
+    if (bullet) {
+      bullets.push(bullet[1]!);
+      continue;
+    }
+    flush();
+    if (line) blocks.push(`<p>${inline(line.replace(/^#+\s*/, ""))}</p>`);
+  }
+  flush();
+  return blocks.join("");
+}
+
+/** The Suggest button, above your hand whenever a decision is yours. */
+function coachBar(model: Model, yourTurn: boolean): string {
+  if (!yourTurn || liveAdvice(model)) return "";
+  const text = copy(model.lang);
+  return `<div class="coach-bar"><button type="button" class="coach-ask" data-action="suggest" ${model.coachBusy ? "disabled" : ""}>${esc(model.coachBusy ? text.suggesting : text.suggest)}</button></div>`;
+}
+
+/**
+ * The suggestion and its reasons. It is drawn twice: at the top of the side column on
+ * wide screens, where it leaves your hand in view, and above your hand on narrow ones.
+ */
+function coachPanel(model: Model, where: "dock" | "rail"): string {
+  const text = copy(model.lang);
+  const advice = liveAdvice(model);
+  if (!advice) return "";
+  const lines = advice.kind === "call" ? callLines(model.lang, advice.advice) : playLines(model.lang, advice.advice);
+  const title = adviceTitle(model.lang, advice);
+  const act =
+    advice.kind === "call"
+      ? `<button type="button" class="primary" data-action="bid-suggested">${esc(fill(text.bidIt, { call: describeCall(advice.advice.call) }))}</button>`
+      : "";
+  const explanation = model.explanation && model.explanation.stamp === advice.stamp ? model.explanation : null;
+  let gemini = "";
+  if (explanation?.state === "loading") gemini = `<p class="coach-wait">${esc(text.explaining)}</p>`;
+  else if (explanation?.state === "done") gemini = `<div class="coach-gemini">${explanationHtml(explanation.text)}</div>`;
+  else if (explanation?.state === "error") gemini = `<p class="coach-error">${esc(fill(text.keyFailed, { error: explanation.text }))}</p>`;
+  const explainButton = !explanation || explanation.state === "error"
+    ? model.gemini.key
+      ? `<button type="button" data-action="explain">${esc(text.explain)}</button>`
+      : `<button type="button" data-action="open-coach">${esc(text.addKey)}</button>`
+    : "";
+  return `<section class="coach-panel in-${where}"${where === "dock" ? ` aria-live="polite"` : ""}>
+    <header><strong>${esc(fill(text.suggestTitle, { move: title }))}</strong><button type="button" class="coach-hide" data-action="hide-advice">${esc(text.hideAdvice)}</button></header>
+    <ul>${lines.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>
+    ${gemini}
+    <div class="coach-actions">${act}${explainButton}</div>
+  </section>`;
+}
+
+export function coachOverlay(model: Model): string {
+  const text = copy(model.lang);
+  const status = model.keyStatus
+    ? `<p class="key-status ${model.keyStatus.tone}" role="status">${esc(model.keyStatus.text)}</p>`
+    : "";
+  return `<div class="overlay"><article class="sheet coach-sheet">
+    <p class="eyebrow">${esc(text.coachEyebrow)}</p>
+    <h2>${esc(text.coachTitle)}</h2>
+    <p>${esc(text.coachLede)}</p>
+    <label class="field">${esc(text.keyLabel)}
+      <input id="gemini-key" type="password" autocomplete="off" spellcheck="false" value="${esc(model.gemini.key)}" placeholder="AIza…" />
+    </label>
+    <p class="field-help"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">${esc(text.keyHelp)}</a></p>
+    <label class="field">${esc(text.modelLabel)}
+      <input id="gemini-model" autocomplete="off" spellcheck="false" value="${esc(model.gemini.model)}" placeholder="${DEFAULT_GEMINI_MODEL}" />
+    </label>
+    <div class="sheet-actions">
+      <button type="button" class="primary" data-action="coach-save">${esc(text.saveKey)}</button>
+      <button type="button" data-action="coach-check">${esc(text.checkKey)}</button>
+      ${model.gemini.key ? `<button type="button" data-action="coach-remove">${esc(text.removeKey)}</button>` : ""}
+      <button type="button" data-action="close-coach">${esc(model.phase === "intro" ? text.close : text.backToTable)}</button>
+    </div>
+    ${status}
+    <h3>${esc(text.privacyTitle)}</h3>
+    <p>${esc(text.privacyKey)}</p>
+    <p>${esc(text.privacyCards)}</p>
+  </article></div>`;
 }
 
 /**
@@ -361,13 +471,14 @@ export function compactBids(model: Model): string {
           const ok = allowed.has(`${level}${strain}`);
           const red = strain === "H" || strain === "D" ? " red" : "";
           const label = strain === "NT" ? "NT" : SUIT_GLYPH[strain];
-          return `<button type="button" class="bid${red}" data-action="bid" data-level="${level}" data-strain="${strain}" ${ok ? "" : "disabled"}>${level}${label}</button>`;
+          const hint = suggestedCall(model) === `${level}${strain}` ? " suggested" : "";
+          return `<button type="button" class="bid${red}${hint}" data-action="bid" data-level="${level}" data-strain="${strain}" ${ok ? "" : "disabled"}>${level}${label}</button>`;
         })
         .join("")
     : "";
   return `<div class="bid-pad">
     ${open.length ? `<div class="bid-levels">${levels}</div><div class="bid-strains">${strainRow}</div>` : ""}
-    ${callButtons(model.lang, canX, canXX)}
+    ${callButtons(model.lang, canX, canXX, suggestedCall(model))}
   </div>`;
 }
 
@@ -465,6 +576,8 @@ function southRail(model: Model): string {
       ${vul ? `<b>${esc(text.vul)}</b>` : ""}
     </div>
     <p class="prompt" aria-live="polite">${esc(prompt(model))}</p>
+    ${coachBar(model, yourTurn || actor !== null)}
+    ${coachPanel(model, "rail")}
     ${compactBids(model)}
     ${playButton}
     ${cards}
@@ -563,6 +676,7 @@ function intro(model: Model): string {
         <button type="button" data-action="open-playbook">${esc(text.playbook)}</button>
         <button type="button" data-action="open-rules">${esc(text.laws)}</button>
         <button type="button" data-action="open-convention">${esc(text.agreement)}</button>
+        <button type="button" data-action="open-coach">${esc(text.coach)}</button>
         <button type="button" data-action="lang">${esc(text.langSwitch)}</button>
       </div>
     </div>
@@ -571,7 +685,9 @@ function intro(model: Model): string {
 
 export function renderApp(model: Model): string {
   const text = copy(model.lang);
-  const overlays = model.tutorial
+  const overlays = model.coachSettings
+    ? coachOverlay(model)
+    : model.tutorial
     ? tutorialOverlay(model)
     : model.playbook
       ? playbookOverlay(model)
@@ -599,6 +715,7 @@ export function renderApp(model: Model): string {
         <button type="button" data-action="open-playbook">${esc(text.playbook)}</button>
         <button type="button" data-action="open-convention">${esc(text.agreement)}</button>
         <button type="button" data-action="open-rules">${esc(text.laws)}</button>
+        <button type="button" data-action="open-coach">${esc(text.coach)}</button>
         ${model.phase === "done" ? `<button type="button" data-action="new">${esc(text.newRubber)}</button>` : ""}
         ${model.rubber && !model.rubber.rubberOver ? `<button type="button" data-action="end">${esc(model.confirmEnd ? text.leaveNow : text.leave)}</button>` : ""}
       </div>
@@ -615,6 +732,7 @@ export function renderApp(model: Model): string {
         ${southRail(model)}
       </section>
       <aside class="dock">
+        ${coachPanel(model, "dock")}
         <h2>${esc(text.auction)}</h2>
         ${auctionRows(model)}
         ${biddingBox(model)}

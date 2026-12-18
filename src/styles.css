@@ -739,3 +739,81 @@ button.primary { background: var(--gold); color: var(--ink); font-weight: 620; }
   .overlay { padding: 10px; }
 }
 
+
+/* Coach: Baize's suggestion for your call or card, and Gemini's explanation. */
+.coach-bar { display: flex; justify-content: center; margin: -4px 0 8px; }
+.coach-ask {
+  border: 1px solid rgba(230, 195, 106, 0.55);
+  border-radius: 999px;
+  padding: 6px 16px;
+  background: rgba(230, 195, 106, 0.12);
+  color: var(--gold);
+  font-weight: 600;
+}
+.coach-ask:disabled { opacity: 0.6; cursor: progress; }
+.coach-panel {
+  max-width: 640px;
+  margin: 0 auto 10px;
+  padding: 10px 14px 12px;
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+}
+.coach-panel.in-rail { display: none; }
+.dock .coach-panel { margin: 0 0 4px; font-size: 13.5px; }
+@media (max-width: 899px), (max-height: 520px) {
+  .coach-panel.in-rail { display: block; }
+  .dock .coach-panel { display: none; }
+}
+.coach-panel header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.coach-panel header strong { font-family: var(--serif); font-size: 17px; }
+.coach-panel ul { margin: 6px 0; padding-left: 1.15em; }
+.coach-panel li { margin: 2px 0; }
+.coach-hide {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: rgba(28, 23, 18, 0.08);
+  font-size: 13px;
+}
+.coach-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.coach-actions button {
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 14px;
+  background: rgba(28, 23, 18, 0.08);
+  color: var(--ink);
+}
+.coach-actions button.primary { background: var(--gold); }
+.coach-gemini {
+  max-height: 38vh;
+  overflow: auto;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(28, 23, 18, 0.06);
+}
+.coach-gemini p { margin: 0 0 6px; }
+.coach-gemini p:last-child { margin-bottom: 0; }
+.coach-wait { margin: 8px 0 0; color: #5c4630; font-style: italic; }
+.coach-error, .key-status.error { color: var(--double); }
+.key-status.ok { color: var(--pass); }
+.key-status.busy { color: #5c4630; }
+.bid.suggested, .calls button.suggested { box-shadow: 0 0 0 3px var(--gold), 0 0 14px rgba(230, 195, 106, 0.7); }
+.coach-sheet .field { display: grid; gap: 6px; margin: 14px 0 4px; font-weight: 600; }
+.coach-sheet input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(28, 23, 18, 0.25);
+  border-radius: 10px;
+  background: white;
+  color: var(--ink);
+  font-weight: 400;
+}
+.coach-sheet .field-help { margin: 4px 0 0; font-size: 14px; }
+.coach-sheet .field-help a { color: var(--redouble); }
+.coach-sheet .sheet-actions { margin-top: 16px; }
+.coach-sheet h3 { margin: 18px 0 4px; font-size: 20px; }
