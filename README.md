@@ -19,7 +19,7 @@ For the last nine tricks the robots stop following rules and analyse. They deal 
 
 ## How the robots bid
 
-The robots bid the Standard American card under Agreement (`src/engine/ai/bid.ts`). Over the plain system they open shapely 10–11 counts by the rule of 20, keep bidding naturally when the opponents come in after an opening and a response, make and answer negative doubles, reopen in the pass-out seat, double for takeout with three cards in the opener's suit when they have 13 and a four-card major, bid notrump slams on combined points, and use simple Blackwood once a major is agreed. Each of these is a switch in `BID_RULES`. Two other ideas were measured and dropped: answering partner's takeout double only outside the opponents' suits, and defending it only with strong trumps both lost IMPs.
+The robots bid the Standard American card under Agreement (`src/engine/ai/bid.ts`). Over the plain system they open shapely 10–11 counts by the rule of 20, keep bidding naturally when the opponents come in after an opening and a response, make and answer negative doubles, reopen in the pass-out seat, double for takeout with three cards in the opener's suit when they have 13 and a four-card major, bid notrump slams on combined points, and use simple Blackwood once a major is agreed. In competition they keep their ranges: opener's 2NT still shows 18–19 when an overcall takes away the 1NT rebid, a reopening 1NT is answered as 11–14, and a bid the opponents pushed up a level is not read as a jump. Each of these is a switch in `BID_RULES`. Two other ideas were measured and dropped: answering partner's takeout double only outside the opponents' suits, and defending it only with strong trumps both lost IMPs.
 
 ## Measuring the robots
 

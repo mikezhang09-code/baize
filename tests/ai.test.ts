@@ -535,6 +535,26 @@ describe("bidding in competition and toward slam", () => {
     expect(chooseCall("N", north, after("N", ["1H", "p", "4H", "p", "4NT", "p", "5C", "p"]), NV)).toEqual(bid(5, "H"));
   });
 
+  it("keeps opener's 2NT for 18–19 when they compete over the response", () => {
+    const auction = after("S", ["1D", "X", "1H", "2D"]);
+    expect(chooseCall("S", cards("KS JS 8S 2S TH 7H AD KD JD 2D QC 9C 3C"), auction, NV)).toEqual({ type: "pass" });
+    expect(chooseCall("S", cards("AS QS 8S 2S KH 7H AD KD JD 2D QC 9C 3C"), auction, NV)).toEqual(bid(2, "NT"));
+  });
+
+  it("does not read a rebid their overcall pushed up as a jump", () => {
+    const responder = cards("JS 9S 8S 3S 2S KH AD 7D 2D JC 7C 5C 2C");
+    // 1♦–1♠–3♦ is a jump, 16–18: game with nine.
+    expect(chooseCall("S", responder, after("N", ["1D", "p", "1S", "p", "3D", "p"]), NV)).toEqual(bid(3, "NT"));
+    // 1♦–1♠–(2♥)–3♦ is only the rebid at the level left.
+    expect(chooseCall("S", responder, after("N", ["1D", "p", "1S", "2H", "3D", "3H"]), NV)).not.toEqual(bid(3, "NT"));
+  });
+
+  it("answers a reopening 1NT as 11–14, not 15–17", () => {
+    const hand = cards("QS 7S 2S 8H 5H 4H KD JD 6D 3D AC 9C 2C");
+    expect(chooseCall("S", hand, after("N", ["1NT", "p"]), NV)).toEqual(bid(3, "NT"));
+    expect(chooseCall("S", hand, after("E", ["1H", "p", "p", "1NT", "p"]), NV)).not.toEqual(bid(3, "NT"));
+  });
+
   it("keeps bidding after an overcall over the response, but not in their suit", () => {
     const call = chooseCall("W", cards("AS TS 7S 3S 4H AD JD 8D AC KC JC 9C 3C"), after("W", ["1C", "p", "1H", "1S"]), NV);
     expect(call.type).toBe("bid");

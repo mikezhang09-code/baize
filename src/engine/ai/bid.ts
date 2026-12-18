@@ -33,6 +33,10 @@ export const BID_RULES = {
   blackwood: true,
   /** Double for takeout with three cards in their suit, given 13+ and four cards in an unbid major. */
   lightTakeout: true,
+  /** Over interference, opener's 2NT still shows 18–19; a minimum that cannot bid 1NT passes. */
+  notrumpRanges: true,
+  /** Don't read partner's bid as a jump when their bid only pushed it up a level. */
+  pushedBids: true,
 };
 
 function bid(level: number, strain: Strain): Call {
@@ -406,7 +410,10 @@ function openerRebid(ev: HandEval, open: BidEntry, response: BidEntry, auction: 
     const again = cheapest(open.strain, auction);
     if (again && again.type === "bid" && again.level <= 2) return again;
   }
-  if (response.level === 1) return orPass(exact(1, "NT", auction) ?? exact(2, "NT", auction));
+  if (response.level === 1) {
+    // 1NT is always there unless they bid: then a minimum passes, since 2NT shows 18–19.
+    return orPass(exact(1, "NT", auction) ?? (BID_RULES.notrumpRanges ? null : exact(2, "NT", auction)));
+  }
   // A two-over-one is forcing: never pass it.
   if (ev.balanced) return orPass(exact(2, "NT", auction) ?? exact(3, "NT", auction));
   return orPass(cheapest(open.strain, auction));
@@ -771,7 +778,11 @@ function competitive(
 
   // Partner opened or overcalled, and I have not spoken yet.
   if (partnerBid && myBids.length === 0) {
-    if (partnerBid.level === 1 && partnerBid.strain === "NT") return respondToOneNotrump(ev, auction);
+    if (partnerBid.level === 1 && partnerBid.strain === "NT") {
+      // A reopening 1NT is 11–14, three points lighter than one in direct seat.
+      const light = BID_RULES.balancing && reopened(auction, partner);
+      return respondToOneNotrump(light ? { ...ev, hcp: ev.hcp - 3 } : ev, auction);
+    }
     if (partnerBid.strain !== "NT" && ev.len[partnerBid.strain as Suit] >= 3) {
       const raised = competeInSuit(
         ev,
@@ -870,6 +881,35 @@ function competitive(
  * In the pass-out seat after their one-level suit opening and two passes, act on
  * about a king less than usual: partner, who passed, may hold the values.
  */
+/** The lowest level at which a strain outranks a bid (1 with no bid). */
+function lowestOver(previous: BidEntry | undefined, strain: Strain): number {
+  if (!previous) return 1;
+  const over = bidIndex(previous.level, previous.strain);
+  let level = 1;
+  while (bidIndex(level, strain) <= over) level += 1;
+  return level;
+}
+
+/**
+ * Whether their bids pushed this bid up: it is higher than it would have been over
+ * our side's previous bid, but no jump over the bid just before it. 1♦–1♠–(2♥)–3♦
+ * is a plain diamond rebid, not the jump that 1♦–1♠–3♦ would be.
+ */
+function pushedUp(history: BidEntry[], index: number): boolean {
+  const entry = history[index]!;
+  const before = history.slice(0, index);
+  const ourPrevious = [...before].reverse().find((other) => sideOf(other.seat) === sideOf(entry.seat));
+  return entry.level > lowestOver(ourPrevious, entry.strain) && entry.level === lowestOver(before[before.length - 1], entry.strain);
+}
+
+/** Whether this player's first bid came in the pass-out seat, after an opening and two passes. */
+function reopened(auction: AuctionState, player: Seat): boolean {
+  const at = auction.calls.findIndex((entry) => entry.seat === player && entry.call.type === "bid");
+  if (at < 3) return false;
+  const [opening, pass1, pass2] = auction.calls.slice(at - 3, at);
+  return opening!.call.type === "bid" && sideOf(opening!.seat) !== sideOf(player) && pass1!.call.type === "pass" && pass2!.call.type === "pass";
+}
+
 function balance(ev: HandEval, auction: AuctionState, theirs: BidEntry[]): Call | null {
   const calls = auction.calls;
   if (theirs.length !== 1 || calls.length < 3) return null;
@@ -1094,7 +1134,9 @@ function selectCall(
   }
   // We opened and partner answered, then they came in: go on as if they had not,
   // when the natural call is still available.
-  if (BID_RULES.competitiveContinuation && weOpened && ours.length >= 2 && ours.some((entry) => entry.seat === partnerOf(seat))) {
+  const partnerLast = history.map((entry, i) => [entry, i] as const).filter(([entry]) => entry.seat === partnerOf(seat)).pop();
+  const partnerPushed = BID_RULES.pushedBids && partnerLast !== undefined && pushedUp(history, partnerLast[1]);
+  if (BID_RULES.competitiveContinuation && weOpened && ours.length >= 2 && partnerLast && !partnerPushed) {
     const natural = uncontested(seat, ev, ours, auction);
     const theirSuit = natural.type === "bid" && theirs.some((entry) => entry.strain === natural.strain);
     if (natural.type === "bid" && !theirSuit && isLegalCall(auction, natural)) return natural;
@@ -1104,7 +1146,8 @@ function selectCall(
       const theirLast = theirs[theirs.length - 1]!;
       if (ev.balanced && theirLast.strain !== "NT" && stopper(ev, theirLast.strain as Suit)) {
         const nt = cheapest("NT", auction);
-        if (nt && nt.type === "bid" && nt.level <= 2) return nt;
+        const strongEnough = !BID_RULES.notrumpRanges || (nt?.type === "bid" && nt.level === 1) || ev.hcp >= 18;
+        if (nt && nt.type === "bid" && nt.level <= 2 && strongEnough) return nt;
       }
       if (ev.len[open.strain as Suit] >= 5) {
         const again = cheapest(open.strain, auction);
