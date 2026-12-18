@@ -118,6 +118,11 @@ export interface Copy {
   relayLabel: string;
   relayHelp: string;
   modelMissing: string;
+  modelDefault: string;
+  modelNotListed: string;
+  modelPickHelp: string;
+  modelSet: string;
+  modelsLoading: string;
   pastDeals: string;
   pastDealsEyebrow: string;
   noPastDeals: string;
@@ -278,6 +283,11 @@ const EN: Copy = {
   relayLabel: "Relay",
   relayHelp: "Calls go through this relay, which helps where a provider is blocked, as in mainland China. Leave it empty to call the provider directly.",
   modelMissing: "Choose a model: check the key to load the list.",
+  modelDefault: "default",
+  modelNotListed: "not in the provider’s list",
+  modelPickHelp: "Save or check your key to load the models you can pick from.",
+  modelSet: "Model set to {model}. Saved in this browser.",
+  modelsLoading: "Loading the model list…",
   pastDeals: "Past deals",
   pastDealsEyebrow: "Your last 20 deals, kept in this browser",
   noPastDeals: "Finished deals appear here. Play one and it is kept automatically.",
@@ -438,6 +448,11 @@ const ZH: Copy = {
   relayLabel: "中转",
   relayHelp: "请求经由这个中转发送，在服务商被屏蔽的地方（例如中国大陆）也能使用。留空则直接连接服务商。",
   modelMissing: "请选择模型：检查密钥即可载入列表。",
+  modelDefault: "默认",
+  modelNotListed: "不在服务商的列表中",
+  modelPickHelp: "保存或检查密钥后，即可从列表中选择模型。",
+  modelSet: "已选用模型 {model}，已保存在此浏览器中。",
+  modelsLoading: "正在载入模型列表…",
   pastDeals: "往期牌局",
   pastDealsEyebrow: "最近 20 副牌，保存在这个浏览器里",
   noPastDeals: "打完的牌会自动保存在这里。",

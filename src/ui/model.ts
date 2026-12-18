@@ -1,6 +1,6 @@
 import type { AuctionState, Card, DealScore, PlayState, RubberState, Seat, Side } from "../engine/types";
 import { loadArchive, type DealRecord } from "./archive";
-import { loadAiSettings, type Advice, type AiSettings, type Explanation } from "./coach";
+import { loadAiSettings, loadModelList, type Advice, type AiSettings, type Explanation } from "./coach";
 import type { Lang } from "./i18n";
 
 export type Phase = "intro" | "shuffle" | "bid" | "play" | "resolve" | "result" | "done";
@@ -74,7 +74,7 @@ export interface Model {
   /** The coach settings sheet, where the player keeps their own AI key. */
   coachSettings: boolean;
   ai: AiSettings;
-  /** Models the provider listed when the key was last checked. */
+  /** Models the provider listed when the key was last checked, kept in the browser. */
   aiModels: string[];
   /** Result of the last key check or save, shown on the settings sheet. */
   keyStatus: { tone: "ok" | "error" | "busy"; text: string } | null;
@@ -109,6 +109,7 @@ export function freshModel(): Model {
   } catch {
     muted = false;
   }
+  const ai = loadAiSettings();
   return {
     phase: "intro",
     lang: initialLang(),
@@ -139,8 +140,8 @@ export function freshModel(): Model {
     coachBusy: false,
     explanation: null,
     coachSettings: false,
-    ai: loadAiSettings(),
-    aiModels: [],
+    ai,
+    aiModels: loadModelList(ai.provider),
     keyStatus: null,
     archive: loadArchive(),
     archiveOpen: false,

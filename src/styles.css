@@ -804,7 +804,8 @@ button.primary { background: var(--gold); color: var(--ink); font-weight: 620; }
 .key-status.busy { color: #5c4630; }
 .bid.suggested, .calls button.suggested { box-shadow: 0 0 0 3px var(--gold), 0 0 14px rgba(230, 195, 106, 0.7); }
 .coach-sheet .field { display: grid; gap: 6px; margin: 14px 0 4px; font-weight: 600; }
-.coach-sheet input {
+.coach-sheet input,
+.coach-sheet select {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid rgba(28, 23, 18, 0.25);

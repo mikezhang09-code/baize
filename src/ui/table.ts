@@ -17,7 +17,7 @@ import { copy, fill, otherLang } from "./i18n";
 import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
-import { AiError, askAi, callPrompt, decisionStamp, keyOf, listModels, playPrompt, providerOf, saveAiSettings, type ProviderId } from "./coach";
+import { AiError, askAi, callPrompt, decisionStamp, keyOf, listModels, loadModelList, modelOf, playPrompt, providerOf, saveAiSettings, saveModelList, type ProviderId } from "./coach";
 
 /**
  * Robots play the last ten tricks by sampled double-dummy analysis, keeping the
@@ -225,9 +225,7 @@ function onClick(event: Event): void {
     return;
   }
   if (action === "open-coach") {
-    model.coachSettings = true;
-    model.keyStatus = null;
-    paint();
+    openCoachSettings();
     return;
   }
   if (action === "close-coach") {
@@ -244,9 +242,10 @@ function onClick(event: Event): void {
   if (action === "ai-provider" && target.dataset.provider) {
     readCoachInputs();
     model.ai = { ...model.ai, provider: target.dataset.provider as ProviderId };
-    model.aiModels = [];
+    model.aiModels = loadModelList(model.ai.provider);
     model.keyStatus = null;
     paint();
+    loadModelsIfMissing();
     return;
   }
   if (action === "coach-check") {
@@ -259,6 +258,7 @@ function onClick(event: Event): void {
     delete keys[model.ai.provider];
     model.ai = { ...model.ai, keys };
     model.aiModels = [];
+    saveModelList(model.ai.provider, []);
     saveAiSettings(model.ai);
     model.keyStatus = { tone: "ok", text: copy(model.lang).keyRemoved };
     paint();
@@ -741,8 +741,7 @@ async function explain(): Promise<void> {
   const advice = liveAdvice(model);
   if (!advice || !model.auction) return;
   if (!keyOf(model.ai) && model.ai.provider !== "custom") {
-    model.coachSettings = true;
-    paint();
+    openCoachSettings();
     return;
   }
   let prompt: string;
@@ -797,33 +796,62 @@ function readCoachInputs(): void {
   };
 }
 
+function openCoachSettings(): void {
+  model.coachSettings = true;
+  model.keyStatus = null;
+  model.aiModels = loadModelList(model.ai.provider);
+  paint();
+  loadModelsIfMissing();
+}
+
+/** With a key but no list yet, fetch the list so the player can pick instead of typing. */
+function loadModelsIfMissing(): void {
+  const ready = !!keyOf(model.ai) || (model.ai.provider === "custom" && !!model.ai.baseUrl);
+  if (ready && !model.aiModels.length) void checkCoachKey(true);
+}
+
 function saveCoachSettings(): void {
   readCoachInputs();
   saveAiSettings(model.ai);
   const text = copy(model.lang);
   model.keyStatus = { tone: "ok", text: keyOf(model.ai) ? text.keySaved : text.keyRemoved };
   paint();
+  loadModelsIfMissing();
 }
 
-async function checkCoachKey(): Promise<void> {
+/** Picking from the list saves at once, so the choice can't be lost by closing the sheet. */
+function pickModel(): void {
   readCoachInputs();
+  saveAiSettings(model.ai);
+  model.keyStatus = { tone: "ok", text: fill(copy(model.lang).modelSet, { model: modelOf(model.ai) }) };
+  paint();
+}
+
+/** Check the key by listing models. Quietly, when the sheet opens, the status says only that the list is loading. */
+async function checkCoachKey(quiet = false): Promise<void> {
+  if (!quiet) readCoachInputs();
   const text = copy(model.lang);
   if (!keyOf(model.ai) && model.ai.provider !== "custom") {
     model.keyStatus = { tone: "error", text: text.keyMissing };
     paint();
     return;
   }
-  model.keyStatus = { tone: "busy", text: text.keyChecking };
+  model.keyStatus = { tone: "busy", text: quiet ? text.modelsLoading : text.keyChecking };
   paint();
   const settings = model.ai;
+  let status: Model["keyStatus"];
   try {
     const models = await listModels(settings);
-    saveAiSettings(settings);
-    if (model.ai === settings) model.aiModels = models;
-    model.keyStatus = { tone: "ok", text: `${fill(text.keyWorks, { count: models.length })} ${text.keySaved}` };
+    if (!quiet) saveAiSettings(settings);
+    saveModelList(settings.provider, models);
+    if (model.ai.provider === settings.provider) model.aiModels = models;
+    status = { tone: "ok", text: quiet ? fill(text.keyWorks, { count: models.length }) : `${fill(text.keyWorks, { count: models.length })} ${text.keySaved}` };
   } catch (error) {
-    model.keyStatus = { tone: "error", text: fill(text.keyFailed, { error: error instanceof Error ? error.message : String(error) }) };
+    status = { tone: "error", text: fill(text.keyFailed, { error: error instanceof Error ? error.message : String(error) }) };
   }
+  // A provider switch while the list was loading makes this answer stale.
+  if (model.ai.provider !== settings.provider) return;
+  model.keyStatus = status;
   if (model.coachSettings) paint();
 }
 
@@ -971,6 +999,10 @@ function archiveAction(action: string | undefined, target: HTMLElement): boolean
 }
 
 function onChange(event: Event): void {
+  if (event.target instanceof HTMLSelectElement && event.target.id === "ai-model") {
+    pickModel();
+    return;
+  }
   const input = event.target instanceof HTMLInputElement ? event.target : null;
   if (!input || input.id !== "archive-file") return;
   const file = input.files?.[0];

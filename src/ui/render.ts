@@ -4,7 +4,7 @@ import { legalPlays as legalCards } from "../engine/play";
 import { totals } from "../engine/rubber";
 import type { Call, Card, Seat, Strain, Suit } from "../engine/types";
 import { SEATS } from "../engine/types";
-import { adviceTitle, callLines, decisionStamp, keyOf, modelOf, playLines, providerOf, PROVIDERS, type Advice } from "./coach";
+import { adviceTitle, callLines, decisionStamp, keyOf, modelChoices, modelOf, playLines, providerOf, PROVIDERS, type Advice } from "./coach";
 import { archiveOverlay, practiceResultOverlay } from "./archiveView";
 import { agreementOverlay, rulesOverlay } from "./guides";
 import { copy, fill, type Lang } from "./i18n";
@@ -422,6 +422,33 @@ function coachPanel(model: Model, where: "dock" | "rail"): string {
   </section>`;
 }
 
+/** A list to pick from once the provider has listed its models; a box to type in until then. */
+function modelField(model: Model): string {
+  const text = copy(model.lang);
+  const ai = model.ai;
+  const provider = providerOf(ai.provider);
+  const current = modelOf(ai);
+  if (!model.aiModels.length) {
+    return `<label class="field">${esc(text.modelLabel)}
+      <input id="ai-model" autocomplete="off" spellcheck="false" value="${esc(current)}" placeholder="${esc(provider.defaultModel)}" />
+    </label>
+    <p class="field-help">${esc(text.modelPickHelp)}</p>`;
+  }
+  const options = modelChoices(model.aiModels, current, provider.defaultModel).map((id) => {
+    const notes = [
+      id === provider.defaultModel ? text.modelDefault : "",
+      model.aiModels.includes(id) ? "" : text.modelNotListed,
+    ].filter(Boolean);
+    const label = notes.length ? `${id} (${notes.join(", ")})` : id;
+    return `<option value="${esc(id)}"${id === current ? " selected" : ""}>${esc(label)}</option>`;
+  });
+  // With nothing picked yet and no default, ask for a pick rather than quietly choosing the first.
+  const prompt = current ? "" : `<option value="" selected disabled>${esc(text.modelMissing)}</option>`;
+  return `<label class="field">${esc(text.modelLabel)}
+      <select id="ai-model">${prompt}${options.join("")}</select>
+    </label>`;
+}
+
 export function coachOverlay(model: Model): string {
   const text = copy(model.lang);
   const ai = model.ai;
@@ -448,10 +475,7 @@ export function coachOverlay(model: Model): string {
       <input id="ai-key" type="password" autocomplete="off" spellcheck="false" value="${esc(keyOf(ai))}" />
     </label>
     ${provider.keyUrl ? `<p class="field-help"><a href="${provider.keyUrl}" target="_blank" rel="noopener noreferrer">${esc(fill(text.keyHelp, { provider: provider.label }))}</a></p>` : ""}
-    <label class="field">${esc(text.modelLabel)}
-      <input id="ai-model" list="ai-models" autocomplete="off" spellcheck="false" value="${esc(modelOf(ai))}" placeholder="${esc(provider.defaultModel)}" />
-      <datalist id="ai-models">${model.aiModels.map((id) => `<option value="${esc(id)}"></option>`).join("")}</datalist>
-    </label>
+    ${modelField(model)}
     ${
       provider.id === "custom"
         ? ""

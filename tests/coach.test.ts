@@ -9,7 +9,7 @@ import { cardKey, handDiagram, parseCards } from "../src/engine/cards";
 import { applyPlay, playerView, startPlay } from "../src/engine/play";
 import type { AuctionState, Call, Card, PlayState, Seat } from "../src/engine/types";
 import { SEATS } from "../src/engine/types";
-import { apiBase, askAi, callLines, callPrompt, defaultAiSettings, listModels, loadAiSettings, playLines, playPrompt, type AiSettings } from "../src/ui/coach";
+import { apiBase, askAi, callLines, callPrompt, defaultAiSettings, listModels, loadAiSettings, loadModelList, modelChoices, playLines, playPrompt, saveModelList, type AiSettings } from "../src/ui/coach";
 
 const NV = { NS: false, EW: false };
 
@@ -244,5 +244,40 @@ describe("the AI client", () => {
     const loaded = loadAiSettings();
     expect(loaded.provider).toBe("gemini");
     expect(loaded.keys.gemini).toBe("old-key");
+  });
+
+  it("orders models for the picker: default first, newest next, previews after stable", () => {
+    const listed = ["gemini-2.5-flash", "gemini-3.8-pro-preview", "gemini-3.8-pro", "gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-pro"];
+    expect(modelChoices(listed, "gemini-3.8-flash", "gemini-3.8-flash")).toEqual([
+      "gemini-3.8-flash",
+      "gemini-3.8-pro",
+      "gemini-3.8-pro-preview",
+      "gemini-2.5-flash",
+      "gemini-2.5-pro",
+      "gemini-flash-latest",
+    ]);
+    // A saved pick the provider no longer lists stays, at the top, so it isn't silently replaced.
+    expect(modelChoices(listed, "gemini-1.5-pro", "gemini-3.8-flash")[0]).toBe("gemini-1.5-pro");
+    expect(modelChoices(["b", "a", "a"], "", "")).toEqual(["a", "b"]);
+  });
+
+  it("keeps each provider's model list in the browser", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    expect(loadModelList("gemini")).toEqual([]);
+    saveModelList("gemini", ["gemini-3.8-flash", "gemini-3.8-pro"]);
+    saveModelList("deepseek", ["deepseek-chat"]);
+    expect(loadModelList("gemini")).toEqual(["gemini-3.8-flash", "gemini-3.8-pro"]);
+    expect(loadModelList("deepseek")).toEqual(["deepseek-chat"]);
+    saveModelList("gemini", []);
+    expect(loadModelList("gemini")).toEqual([]);
+    saveModelList("deepseek", []);
+    expect(store.has("baize-ai-models")).toBe(false);
+    store.set("baize-ai-models", "not json");
+    expect(loadModelList("gemini")).toEqual([]);
   });
 });

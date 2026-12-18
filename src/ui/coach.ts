@@ -117,6 +117,53 @@ export function saveAiSettings(settings: AiSettings): void {
   }
 }
 
+const MODEL_LISTS_ITEM = "baize-ai-models";
+
+/** The model lists each provider gave when its key was last checked, kept so the picker is ready next time. */
+export function loadModelList(provider: ProviderId): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MODEL_LISTS_ITEM) ?? "{}") as Partial<Record<ProviderId, unknown>>;
+    const list = saved[provider];
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Keep (or with an empty list, forget) the provider's model list in this browser. */
+export function saveModelList(provider: ProviderId, ids: string[]): void {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MODEL_LISTS_ITEM) ?? "{}") as Partial<Record<ProviderId, string[]>>;
+    if (ids.length) saved[provider] = ids;
+    else delete saved[provider];
+    if (Object.keys(saved).length) localStorage.setItem(MODEL_LISTS_ITEM, JSON.stringify(saved));
+    else localStorage.removeItem(MODEL_LISTS_ITEM);
+  } catch {
+    /* private mode or a damaged entry: the list is loaded again next time */
+  }
+}
+
+function modelVersion(id: string): number {
+  const match = /^[a-z]+-(\d+(?:\.\d+)?)/.exec(id);
+  return match ? Number(match[1]) : -1;
+}
+
+/**
+ * The order the model picker shows: the provider's default first, then newest version first,
+ * stable models before previews and experiments, then by name. The current pick stays in the
+ * list even when the provider no longer lists it, so a saved choice is never silently lost.
+ */
+export function modelChoices(ids: string[], current: string, defaultModel: string): string[] {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const trial = (id: string) => (/preview|exp/.test(id) ? 1 : 0);
+  unique.sort((a, b) => {
+    if (a === defaultModel || b === defaultModel) return a === defaultModel ? -1 : 1;
+    return modelVersion(b) - modelVersion(a) || trial(a) - trial(b) || a.localeCompare(b, "en", { numeric: true });
+  });
+  if (current && !unique.includes(current)) unique.unshift(current);
+  return unique;
+}
+
 export function keyOf(settings: AiSettings): string {
   return settings.keys[settings.provider] ?? "";
 }
