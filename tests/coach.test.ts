@@ -223,11 +223,15 @@ describe("the AI client", () => {
           models: [
             { name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] },
             { name: "models/text-embedding-004", supportedGenerationMethods: ["embedContent"] },
+            { name: "models/gemini-4-carbon", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-3.8-flash-tts", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-3.1-flash-image", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-4-live", supportedGenerationMethods: ["bidiGenerateContent"] },
           ],
         }),
       ),
     );
-    expect(await listModels(settings({ keys: { gemini: "k" } }))).toEqual(["gemini-3.8-flash"]);
+    expect(await listModels(settings({ keys: { gemini: "k" } }))).toEqual(["gemini-3.8-flash", "gemini-4-carbon"]);
   });
 
   it("keeps a key saved by the first version", () => {

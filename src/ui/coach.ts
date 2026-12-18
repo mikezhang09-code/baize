@@ -484,6 +484,9 @@ function answer(text: string): string {
   return trimmed;
 }
 
+/** Gemini models that speak, draw, transcribe or drive tools rather than write an answer. */
+const NOT_FOR_TEXT = /tts|image|banana|transcribe|robotics|computer-use|customtools|omni|embedding|live/;
+
 /** Check the key by listing the provider's models, which spends no tokens. Returns the model ids. */
 export async function listModels(settings: AiSettings): Promise<string[]> {
   const provider = providerOf(settings.provider);
@@ -497,7 +500,7 @@ export async function listModels(settings: AiSettings): Promise<string[]> {
     return (reply.models ?? [])
       .filter((entry) => entry.supportedGenerationMethods?.includes("generateContent"))
       .map((entry) => (entry.name ?? "").replace(/^models\//, ""))
-      .filter((id) => id.startsWith("gemini"));
+      .filter((id) => id.startsWith("gemini") && !NOT_FOR_TEXT.test(id));
   }
   return (reply.data ?? []).map((entry) => entry.id ?? "").filter(Boolean);
 }
