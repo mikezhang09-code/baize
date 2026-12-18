@@ -134,6 +134,11 @@ function modelForPlay(turnAfterWest: boolean): Model {
     ai: { provider: "gemini", keys: {}, models: {}, baseUrl: "", relay: "" },
     aiModels: [],
     keyStatus: null,
+    archive: [],
+    archiveOpen: false,
+    replay: null,
+    archiveNote: null,
+    practice: null,
   };
 }
 

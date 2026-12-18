@@ -118,6 +118,46 @@ export interface Copy {
   relayLabel: string;
   relayHelp: string;
   modelMissing: string;
+  pastDeals: string;
+  pastDealsEyebrow: string;
+  noPastDeals: string;
+  replay: string;
+  replayThis: string;
+  downloadJson: string;
+  deleteDeal: string;
+  clearAll: string;
+  clearAllConfirm: string;
+  openJson: string;
+  badJson: string;
+  pastDealLine: string;
+  pastDealDelta: string;
+  backToList: string;
+  stepStart: string;
+  stepCall: string;
+  stepCard: string;
+  stepOf: string;
+  stepFirst: string;
+  stepPrev: string;
+  stepNext: string;
+  stepLast: string;
+  replayTricks: string;
+  replayTrick: string;
+  replayLastTrick: string;
+  dealerVul: string;
+  vulNone: string;
+  vulBoth: string;
+  vulNS: string;
+  vulEW: string;
+  playFromHere: string;
+  playFromHereHelp: string;
+  playFromHereWait: string;
+  practiceBadge: string;
+  practiceLeave: string;
+  practiceAgain: string;
+  practiceTitle: string;
+  replayOriginal: string;
+  practiceOriginal: string;
+  practiceNow: string;
 }
 
 const EN: Copy = {
@@ -238,6 +278,46 @@ const EN: Copy = {
   relayLabel: "Relay",
   relayHelp: "Calls go through this relay, which helps where a provider is blocked, as in mainland China. Leave it empty to call the provider directly.",
   modelMissing: "Choose a model: check the key to load the list.",
+  pastDeals: "Past deals",
+  pastDealsEyebrow: "Your last 20 deals, kept in this browser",
+  noPastDeals: "Finished deals appear here. Play one and it is kept automatically.",
+  replay: "Replay",
+  replayThis: "Replay this deal",
+  downloadJson: "JSON",
+  deleteDeal: "Delete",
+  clearAll: "Clear all",
+  clearAllConfirm: "Tap again to clear all",
+  openJson: "Open a JSON deal",
+  badJson: "That file is not a Baize deal this version can replay.",
+  pastDealLine: "Deal {n} · seed {seed}",
+  pastDealDelta: "{date} · we {ns}, they {ew}",
+  backToList: "All past deals",
+  stepStart: "Start of the deal",
+  stepCall: "Call {n} of {total}: {seat} {call}",
+  stepCard: "Trick {trick}, card {n}: {seat} {card}",
+  stepOf: "Step {n} of {total}",
+  stepFirst: "Start",
+  stepPrev: "Back",
+  stepNext: "Forward",
+  stepLast: "End",
+  replayTricks: "Tricks: North-South {ns}, East-West {ew}",
+  replayTrick: "On the table",
+  replayLastTrick: "Last trick, won by {seat}",
+  dealerVul: "Dealer {dealer} · Vulnerable: {vul}",
+  vulNone: "none",
+  vulBoth: "both",
+  vulNS: "North-South",
+  vulEW: "East-West",
+  playFromHere: "Play from here",
+  playFromHereHelp: "Practice: same cards, robots decide afresh from this point. The rubber and this record stay as they are.",
+  playFromHereWait: "Wait until the trick on the table is gathered.",
+  practiceBadge: "Practice",
+  practiceLeave: "Back to the rubber",
+  practiceAgain: "Try again from the same point",
+  practiceTitle: "Practice result",
+  replayOriginal: "Replay the original",
+  practiceOriginal: "Original: {result}",
+  practiceNow: "This time: {result}",
 };
 
 const ZH: Copy = {
@@ -358,6 +438,46 @@ const ZH: Copy = {
   relayLabel: "中转",
   relayHelp: "请求经由这个中转发送，在服务商被屏蔽的地方（例如中国大陆）也能使用。留空则直接连接服务商。",
   modelMissing: "请选择模型：检查密钥即可载入列表。",
+  pastDeals: "往期牌局",
+  pastDealsEyebrow: "最近 20 副牌，保存在这个浏览器里",
+  noPastDeals: "打完的牌会自动保存在这里。",
+  replay: "重放",
+  replayThis: "重放这副牌",
+  downloadJson: "JSON",
+  deleteDeal: "删除",
+  clearAll: "全部清除",
+  clearAllConfirm: "再点一次全部清除",
+  openJson: "打开 JSON 牌局",
+  badJson: "这个文件不是本版本白泽能重放的牌局。",
+  pastDealLine: "第 {n} 副 · 种子 {seed}",
+  pastDealDelta: "{date} · 我方 {ns}，对方 {ew}",
+  backToList: "全部往期牌局",
+  stepStart: "牌局开始",
+  stepCall: "第 {n}/{total} 次叫牌：{seat} {call}",
+  stepCard: "第 {trick} 墩第 {n} 张：{seat} {card}",
+  stepOf: "第 {n}/{total} 步",
+  stepFirst: "开头",
+  stepPrev: "后退",
+  stepNext: "前进",
+  stepLast: "结尾",
+  replayTricks: "墩数：南北 {ns}，东西 {ew}",
+  replayTrick: "桌上的牌",
+  replayLastTrick: "上一墩，{seat} 赢",
+  dealerVul: "发牌 {dealer} · 局况：{vul}",
+  vulNone: "双无",
+  vulBoth: "双有",
+  vulNS: "南北有局",
+  vulEW: "东西有局",
+  playFromHere: "从这里开始打",
+  playFromHereHelp: "练习：同样的牌，从这一步起机器人重新决定。盘分和这条记录都不会改变。",
+  playFromHereWait: "请等桌上这一墩收好。",
+  practiceBadge: "练习",
+  practiceLeave: "回到正局",
+  practiceAgain: "从同一步再试",
+  practiceTitle: "练习结果",
+  replayOriginal: "重放原局",
+  practiceOriginal: "原来：{result}",
+  practiceNow: "这次：{result}",
 };
 
 const DICT: Record<Lang, Copy> = { en: EN, zh: ZH };

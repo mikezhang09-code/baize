@@ -5,6 +5,7 @@ import { totals } from "../engine/rubber";
 import type { Call, Card, Seat, Strain, Suit } from "../engine/types";
 import { SEATS } from "../engine/types";
 import { adviceTitle, callLines, decisionStamp, keyOf, modelOf, playLines, providerOf, PROVIDERS, type Advice } from "./coach";
+import { archiveOverlay, practiceResultOverlay } from "./archiveView";
 import { agreementOverlay, rulesOverlay } from "./guides";
 import { copy, fill, type Lang } from "./i18n";
 import type { Model } from "./model";
@@ -646,6 +647,7 @@ function resultTitle(model: Model): string {
 }
 
 function resultOverlay(model: Model): string {
+  if (model.practice) return practiceResultOverlay(model, resultTitle(model));
   if (!model.sheetOpen || (model.phase !== "result" && model.phase !== "done") || !model.rubber) return "";
   if (model.phase === "result" && !model.score) return "";
   const text = copy(model.lang);
@@ -662,7 +664,7 @@ function resultOverlay(model: Model): string {
     ${honorLine(model)}
     <p class="running">${esc(fill(text.rubberTotal, { ns: total.NS, ew: total.EW }))}</p>
     ${diagram(model)}
-    <div class="sheet-actions">${rubberNote}${model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
+    <div class="sheet-actions">${rubberNote}${model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}${model.score && model.archive.length ? `<button type="button" data-action="replay-latest">${esc(text.replayThis)}</button>` : ""}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
   </div></div>`;
 }
 
@@ -699,6 +701,7 @@ function intro(model: Model): string {
         <button type="button" data-action="open-playbook">${esc(text.playbook)}</button>
         <button type="button" data-action="open-rules">${esc(text.laws)}</button>
         <button type="button" data-action="open-convention">${esc(text.agreement)}</button>
+        <button type="button" data-action="open-archive">${esc(text.pastDeals)}</button>
         <button type="button" data-action="open-coach">${esc(text.coach)}</button>
         <button type="button" data-action="lang">${esc(text.langSwitch)}</button>
       </div>
@@ -710,6 +713,8 @@ export function renderApp(model: Model): string {
   const text = copy(model.lang);
   const overlays = model.coachSettings
     ? coachOverlay(model)
+    : model.archiveOpen
+    ? archiveOverlay(model, model.phase === "shuffle" || model.phase === "resolve", !!model.confirmClear)
     : model.tutorial
     ? tutorialOverlay(model)
     : model.playbook
@@ -723,24 +728,30 @@ export function renderApp(model: Model): string {
     return `${intro(model)}${overlays}`;
   }
   const total = totals(model.rubber);
-  return `<div class="shell">
+  const practising = !!model.practice;
+  const brandLine = model.practice
+    ? `${text.practiceBadge} · ${fill(text.pastDealLine, { n: model.practice.record.dealNumber, seed: model.practice.record.seed })}`
+    : fill(text.seedLine, { seed: model.seed });
+  return `<div class="shell${practising ? " practising" : ""}">
     <header class="top">
-      <div class="brand"><span>Baize</span><small>${esc(fill(text.seedLine, { seed: model.seed }))}</small></div>
+      <div class="brand"><span>Baize</span><small>${esc(brandLine)}</small></div>
       <div class="live-score"><span>${esc(text.we)} ${total.NS}</span><span>${esc(text.they)} ${total.EW}</span></div>
       <div class="top-actions">
         <button type="button" class="lang-switch" data-action="lang">${esc(text.langSwitch)}</button>
         <button type="button" data-action="sound">${model.muted ? esc(text.soundOff) : esc(text.soundOn)}</button>
-        ${model.phase === "result" ? `<button type="button" data-action="next">${esc(text.nextDeal)}</button>` : ""}
+        ${practising ? `<button type="button" class="primary" data-action="practice-leave">${esc(text.practiceLeave)}</button>` : ""}
+        ${model.phase === "result" && !practising ? `<button type="button" data-action="next">${esc(text.nextDeal)}</button>` : ""}
         ${(model.phase === "result" || model.phase === "done") && !model.sheetOpen ? `<button type="button" data-action="show-result">${esc(text.showResult)}</button>` : ""}
-        ${(model.phase === "result" || model.phase === "done") && model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}
+        ${(model.phase === "result" || model.phase === "done") && model.score && !practising ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}
+        <button type="button" data-action="open-archive">${esc(text.pastDeals)}</button>
         <button type="button" data-action="open-tutorial">${esc(text.tutorial)}</button>
         <button type="button" data-action="open-play-lesson">${esc(text.playLesson)}</button>
         <button type="button" data-action="open-playbook">${esc(text.playbook)}</button>
         <button type="button" data-action="open-convention">${esc(text.agreement)}</button>
         <button type="button" data-action="open-rules">${esc(text.laws)}</button>
         <button type="button" data-action="open-coach">${esc(text.coach)}</button>
-        ${model.phase === "done" ? `<button type="button" data-action="new">${esc(text.newRubber)}</button>` : ""}
-        ${model.rubber && !model.rubber.rubberOver ? `<button type="button" data-action="end">${esc(model.confirmEnd ? text.leaveNow : text.leave)}</button>` : ""}
+        ${model.phase === "done" && !practising ? `<button type="button" data-action="new">${esc(text.newRubber)}</button>` : ""}
+        ${model.rubber && !model.rubber.rubberOver && !practising ? `<button type="button" data-action="end">${esc(model.confirmEnd ? text.leaveNow : text.leave)}</button>` : ""}
       </div>
     </header>
     <div class="layout">

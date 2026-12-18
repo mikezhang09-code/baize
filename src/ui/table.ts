@@ -9,7 +9,8 @@ import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from
 import { abandonRubber, applyDeal, newRubber, totals, vulnerability } from "../engine/rubber";
 import { scoreDeal } from "../engine/scoring";
 import type { Call, Card, Seat, Strain } from "../engine/types";
-import { freshModel, type Model } from "./model";
+import { freshModel, type Model, type TableStash } from "./model";
+import { addToArchive, buildRecord, canPlayFrom, clearArchive, loadArchive, parseRecord, positionAt, recordFileName, recordJson, removeFromArchive, stepCount, type DealRecord } from "./archive";
 import { liveAdvice, playableSeat, renderApp } from "./render";
 import { suggestedGuide } from "./playbook";
 import { copy, fill, otherLang } from "./i18n";
@@ -33,6 +34,7 @@ let ticket = 0;
 export function mount(target: Element): void {
   root = target;
   root.addEventListener("click", onClick);
+  root.addEventListener("change", onChange);
   window.addEventListener("keydown", onKey);
   paint();
   const saved = loadRubber();
@@ -48,7 +50,8 @@ export function mount(target: Element): void {
 }
 
 function remember(): void {
-  if (model.rubber) saveRubber({ seed: model.seed, rubber: model.rubber, history: model.history });
+  // A practice deal never touches the saved rubber.
+  if (model.rubber && !model.practice) saveRubber({ seed: model.seed, rubber: model.rubber, history: model.history });
 }
 
 function paint(): void {
@@ -65,6 +68,11 @@ function onKey(event: KeyboardEvent): void {
     return;
   }
   if (tag === "INPUT" || tag === "TEXTAREA") return;
+  if (model.archiveOpen && model.replay && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    event.preventDefault();
+    stepReplay(event.key === "ArrowRight" ? "next" : "prev");
+    return;
+  }
   if (event.key === "Escape") {
     if (reading()) {
       event.preventDefault();
@@ -105,7 +113,7 @@ function onKey(event: KeyboardEvent): void {
 }
 
 function reading(): boolean {
-  return model.playbook || model.rules || model.convention || model.tutorial || model.coachSettings;
+  return model.playbook || model.rules || model.convention || model.tutorial || model.coachSettings || model.archiveOpen;
 }
 
 function openPlaybook(): void {
@@ -124,6 +132,10 @@ function closeReading(): void {
   model.tutorial = false;
   model.coachSettings = false;
   model.keyStatus = null;
+  model.archiveOpen = false;
+  model.replay = null;
+  model.archiveNote = null;
+  model.confirmClear = false;
   paint();
 }
 
@@ -191,6 +203,9 @@ function onClick(event: Event): void {
     return;
   }
   if (action === "noop") return;
+  if (archiveAction(action, target)) return;
+  // The rubber's own controls wait while a past deal is practised.
+  if (model.practice && (action === "next" || action === "new" || action === "end" || action === "download" || action === "start")) return;
   if (action === "suggest") {
     suggest();
     return;
@@ -439,11 +454,15 @@ function downloadDeal(): void {
     score: model.score,
     vulnerable: model.vulAtDeal,
   };
-  const blob = new Blob([dealMarkdown(input)], { type: "text/markdown;charset=utf-8" });
+  saveFile(dealMarkdown(input), dealFileName(input), "text/markdown;charset=utf-8");
+}
+
+function saveFile(content: string, name: string, type: string): void {
+  const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = dealFileName(input);
+  link.download = name;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -623,7 +642,7 @@ function commitCard(card: Card): void {
             tricksWonByDeclarer: declarerTrickCount(model.play),
             hands: model.hands!,
             vulnerable: model.vulAtDeal!,
-            partscore: model.rubber?.below,
+            partscore: model.practice ? model.practice.record.partscore : model.rubber?.below,
           }),
         );
         return;
@@ -640,7 +659,13 @@ function commitCard(card: Card): void {
 
 function finishDeal(score: ReturnType<typeof scoreDeal>): void {
   if (!model.rubber || !model.auction) return;
+  if (model.practice) {
+    finishPractice(score);
+    return;
+  }
   const before = totals(model.rubber);
+  const dealNumber = model.rubber.dealNumber;
+  const partscore = { ...model.rubber.below };
   const games = model.rubber.nsGames + model.rubber.ewGames;
   model.rubber = applyDeal(model.rubber, score);
   const after = totals(model.rubber);
@@ -654,6 +679,7 @@ function finishDeal(score: ReturnType<typeof scoreDeal>): void {
     game: model.rubber.nsGames + model.rubber.ewGames > games,
   });
   remember();
+  archiveDeal(score.resultText, dealNumber, partscore, before, after);
   model.selected = null;
   model.reviewTrick = 0;
   model.sheetOpen = true;
@@ -799,4 +825,280 @@ async function checkCoachKey(): Promise<void> {
     model.keyStatus = { tone: "error", text: fill(text.keyFailed, { error: error instanceof Error ? error.message : String(error) }) };
   }
   if (model.coachSettings) paint();
+}
+
+/** Keep the finished deal in the browser's archive. The game goes on if this fails. */
+function archiveDeal(
+  result: string,
+  dealNumber: number,
+  partscore: Record<"NS" | "EW", number>,
+  before: Record<"NS" | "EW", number>,
+  after: Record<"NS" | "EW", number>,
+): void {
+  if (!model.hands || !model.auction || !model.vulAtDeal) return;
+  try {
+    const record = buildRecord({
+      seed: model.seed,
+      dealNumber,
+      hands: model.hands,
+      auction: model.auction,
+      play: model.play,
+      vulnerable: model.vulAtDeal,
+      partscore,
+      result,
+      before,
+      after,
+    });
+    model.archive = addToArchive(record);
+  } catch {
+    /* a deal that cannot be archived is still a finished deal */
+  }
+}
+
+function findRecord(id: string | undefined): DealRecord | null {
+  if (!id) return null;
+  return model.archive.find((record) => record.id === id) ?? null;
+}
+
+function openArchive(replay: { id: string; step: number } | null = null): void {
+  model.archive = loadArchive();
+  model.archiveOpen = true;
+  model.replay = replay;
+  model.archiveNote = null;
+  model.confirmClear = false;
+  model.rules = false;
+  model.convention = false;
+  model.playbook = false;
+  model.tutorial = false;
+  model.coachSettings = false;
+  model.sheetOpen = false;
+  paint();
+}
+
+function stepReplay(to: string): void {
+  if (!model.replay) return;
+  const record = findRecord(model.replay.id);
+  if (!record) return;
+  const total = stepCount(record);
+  const step = model.replay.step;
+  const next = to === "first" ? 0 : to === "last" ? total : to === "next" ? step + 1 : step - 1;
+  model.replay = { id: record.id, step: Math.min(total, Math.max(0, next)) };
+  paint();
+}
+
+/** Handle the past-deals sheet and practice buttons. True when the action was one of them. */
+function archiveAction(action: string | undefined, target: HTMLElement): boolean {
+  switch (action) {
+    case "open-archive":
+      openArchive();
+      return true;
+    case "close-archive":
+      closeReading();
+      return true;
+    case "replay-open": {
+      const record = findRecord(target.dataset.id);
+      if (record) {
+        model.replay = { id: record.id, step: 0 };
+        model.confirmClear = false;
+        paint();
+      }
+      return true;
+    }
+    case "replay-latest": {
+      const record = model.archive[0];
+      openArchive(record ? { id: record.id, step: 0 } : null);
+      return true;
+    }
+    case "replay-practice": {
+      const practice = model.practice;
+      if (practice && !model.archive.some((record) => record.id === practice.record.id)) {
+        model.archive = [practice.record, ...model.archive];
+      }
+      if (practice) {
+        model.archiveOpen = true;
+        model.replay = { id: practice.record.id, step: practice.step };
+        model.sheetOpen = false;
+        paint();
+      }
+      return true;
+    }
+    case "replay-back":
+      model.replay = null;
+      paint();
+      return true;
+    case "replay-step":
+      stepReplay(target.dataset.to ?? "next");
+      return true;
+    case "archive-json": {
+      const record = findRecord(target.dataset.id);
+      if (record) saveFile(recordJson(record), recordFileName(record), "application/json");
+      return true;
+    }
+    case "archive-delete": {
+      const id = target.dataset.id;
+      if (id) {
+        model.archive = removeFromArchive(id);
+        if (model.replay?.id === id) model.replay = null;
+        paint();
+      }
+      return true;
+    }
+    case "archive-clear":
+      if (!model.confirmClear) {
+        model.confirmClear = true;
+        paint();
+        return true;
+      }
+      model.archive = clearArchive();
+      model.confirmClear = false;
+      model.replay = null;
+      paint();
+      return true;
+    case "play-from-here": {
+      const record = model.replay ? findRecord(model.replay.id) : null;
+      if (record && model.replay) startPractice(record, model.replay.step);
+      return true;
+    }
+    case "practice-again":
+      if (model.practice) startPractice(model.practice.record, model.practice.step);
+      return true;
+    case "practice-leave":
+      leavePractice();
+      return true;
+    default:
+      return false;
+  }
+}
+
+function onChange(event: Event): void {
+  const input = event.target instanceof HTMLInputElement ? event.target : null;
+  if (!input || input.id !== "archive-file") return;
+  const file = input.files?.[0];
+  if (!file) return;
+  void file.text().then(
+    (raw) => {
+      let record: DealRecord | null = null;
+      try {
+        record = parseRecord(JSON.parse(raw) as unknown);
+      } catch {
+        record = null;
+      }
+      if (!record) {
+        model.archiveNote = copy(model.lang).badJson;
+        paint();
+        return;
+      }
+      model.archive = addToArchive(record);
+      model.archiveNote = null;
+      model.replay = { id: record.id, step: 0 };
+      paint();
+    },
+    () => {
+      model.archiveNote = copy(model.lang).badJson;
+      paint();
+    },
+  );
+}
+
+function takeStash(): TableStash {
+  return {
+    phase: model.phase,
+    seed: model.seed,
+    rubber: model.rubber,
+    history: model.history,
+    hands: model.hands,
+    auction: model.auction,
+    play: model.play,
+    score: model.score,
+    vulAtDeal: model.vulAtDeal,
+    reviewTrick: model.reviewTrick,
+    sheetOpen: model.sheetOpen,
+  };
+}
+
+/**
+ * Play a past deal again from a chosen call or card: the same hands, with everything
+ * before that point as it happened, and the robots deciding afresh from there. The
+ * rubber in progress is put aside and comes back untouched.
+ */
+function startPractice(record: DealRecord, step: number): void {
+  if (!canPlayFrom(record, step)) return;
+  // A robot's card or a trick being gathered would be lost mid-step; wait for the table to settle.
+  if (!model.practice && (model.phase === "shuffle" || model.phase === "resolve")) return;
+  const stash = model.practice?.stash ?? takeStash();
+  let position;
+  try {
+    position = positionAt(record, step);
+  } catch {
+    return;
+  }
+  ticket += 1;
+  model.practice = { record, step, stash };
+  // The header and score pad need a rubber to draw; a stand-in is used when none is in play.
+  if (!model.rubber) model.rubber = newRubber(record.seed);
+  model.hands = position.hands;
+  model.vulAtDeal = { ...record.vulnerable };
+  model.auction = position.auction;
+  model.play = position.play;
+  model.score = null;
+  model.selected = null;
+  model.reviewTrick = 0;
+  model.sheetOpen = false;
+  model.confirmEnd = false;
+  model.bidLevel = null;
+  forgetAdvice();
+  model.archiveOpen = false;
+  model.replay = null;
+  model.archiveNote = null;
+  model.confirmClear = false;
+  model.rules = false;
+  model.convention = false;
+  model.playbook = false;
+  model.tutorial = false;
+  model.coachSettings = false;
+  model.phase = position.play ? "play" : "bid";
+  tableAudio.shuffle();
+  paint();
+  advance();
+}
+
+function finishPractice(score: ReturnType<typeof scoreDeal>): void {
+  model.score = score;
+  model.selected = null;
+  model.reviewTrick = 0;
+  model.sheetOpen = true;
+  model.phase = "result";
+  if (!score.contract) tableAudio.passedOut();
+  else if (!score.made) tableAudio.down();
+  else tableAudio.made(false, score.contract.level >= 6);
+  paint();
+}
+
+/** Put the rubber back exactly as it was when practice began. */
+function leavePractice(): void {
+  const practice = model.practice;
+  if (!practice) return;
+  ticket += 1;
+  const stash = practice.stash;
+  model.practice = null;
+  model.phase = stash.phase;
+  model.seed = stash.seed;
+  model.rubber = stash.rubber;
+  model.history = stash.history;
+  model.hands = stash.hands;
+  model.auction = stash.auction;
+  model.play = stash.play;
+  model.score = stash.score;
+  model.vulAtDeal = stash.vulAtDeal;
+  model.reviewTrick = stash.reviewTrick;
+  model.sheetOpen = stash.sheetOpen;
+  model.selected = null;
+  model.confirmEnd = false;
+  model.bidLevel = null;
+  forgetAdvice();
+  model.archiveOpen = false;
+  model.replay = null;
+  paint();
+  // The robots pick up where they were waiting.
+  if (model.phase === "bid" || model.phase === "play") advance();
 }

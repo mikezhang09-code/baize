@@ -827,3 +827,53 @@ button.primary { background: var(--gold); color: var(--ink); font-weight: 620; }
   color: var(--ink);
 }
 .provider-pick button.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+/* Past deals: the list, the step-through replay and practice mode. */
+.past-deals { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.past-deals li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(28, 23, 18, 0.06);
+}
+.past-deal-text { min-width: 0; }
+.past-deal-text p { margin: 0; }
+.past-deal-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.past-deal-actions button,
+.replay-controls button,
+.file-button {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: rgba(28, 23, 18, 0.08);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.past-deal-actions button.primary { background: var(--ink); color: var(--paper); }
+.file-button { display: inline-flex; align-items: center; }
+.file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.file-button:focus-within { outline: 2px solid var(--brass); }
+.replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 10px 0 4px;
+}
+.replay-controls b { flex: 1 1 200px; text-align: center; }
+.replay-controls button:disabled { opacity: 0.4; cursor: default; }
+.replay-sheet .diagram-result { min-width: 200px; }
+.replay-auction { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+.replay-auction th, .replay-auction td { padding: 2px 6px; text-align: center; }
+.replay-auction th { font-weight: 600; color: #5c4630; }
+.replay-trick, .replay-count { margin: 4px 0; text-align: center; }
+.shell.practising .brand small { color: var(--gold); }
+@media (max-width: 599px) {
+  .replay-sheet .diagram-mid { flex-direction: column; gap: 8px; }
+  .replay-controls b { order: -1; flex-basis: 100%; }
+}

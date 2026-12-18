@@ -1,4 +1,5 @@
 import type { AuctionState, Card, DealScore, PlayState, RubberState, Seat, Side } from "../engine/types";
+import { loadArchive, type DealRecord } from "./archive";
 import { loadAiSettings, type Advice, type AiSettings, type Explanation } from "./coach";
 import type { Lang } from "./i18n";
 
@@ -13,6 +14,28 @@ export interface HistoryRow {
   ns: number;
   ew: number;
   game: boolean;
+}
+
+/** The live table, put aside while a past deal is practised, and put back afterwards. */
+export interface TableStash {
+  phase: Phase;
+  seed: number;
+  rubber: RubberState | null;
+  history: HistoryRow[];
+  hands: Record<Seat, Card[]> | null;
+  auction: AuctionState | null;
+  play: PlayState | null;
+  score: DealScore | null;
+  vulAtDeal: Record<Side, boolean> | null;
+  reviewTrick: number;
+  sheetOpen: boolean;
+}
+
+/** A past deal played again from a chosen call or card. It never changes the rubber or the record. */
+export interface Practice {
+  record: DealRecord;
+  step: number;
+  stash: TableStash;
 }
 
 export interface Model {
@@ -55,6 +78,17 @@ export interface Model {
   aiModels: string[];
   /** Result of the last key check or save, shown on the settings sheet. */
   keyStatus: { tone: "ok" | "error" | "busy"; text: string } | null;
+  /** Finished deals kept in the browser, newest first. */
+  archive: DealRecord[];
+  /** The past-deals sheet is open. */
+  archiveOpen: boolean;
+  /** The past deal being stepped through on that sheet, and how many calls and cards are shown. */
+  replay: { id: string; step: number } | null;
+  /** A note on the past-deals sheet, such as a file that could not be opened. */
+  archiveNote: string | null;
+  practice: Practice | null;
+  /** Clear all was tapped once on the past-deals sheet. */
+  confirmClear?: boolean;
 }
 
 function initialLang(): Lang {
@@ -108,5 +142,10 @@ export function freshModel(): Model {
     ai: loadAiSettings(),
     aiModels: [],
     keyStatus: null,
+    archive: loadArchive(),
+    archiveOpen: false,
+    replay: null,
+    archiveNote: null,
+    practice: null,
   };
 }
