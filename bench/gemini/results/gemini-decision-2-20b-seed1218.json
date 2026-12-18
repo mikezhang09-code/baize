@@ -1,0 +1,1969 @@
+{
+ "summary": {
+  "startedAt": "2026-12-18T05:31:36.471Z",
+  "dry": false,
+  "config": {
+   "boards": 20,
+   "seed": 1218,
+   "model": "gemini-decision-2",
+   "fallbackModel": "gemini-decision-1",
+   "concurrency": 3,
+   "maxCostUsd": 0.8,
+   "doubleDummy": true
+  },
+  "decisionModelsListed": [
+   "models/gemini-decision-1",
+   "models/gemini-decision-2"
+  ],
+  "modelUsed": "gemini-decision-2",
+  "finishedAt": "2026-12-18T05:35:32.325Z",
+  "seconds": 236,
+  "stopped": null,
+  "boardsPlayed": 20,
+  "imps": 20,
+  "impsPerBoard": 1,
+  "margin95PerBoard": 3.92,
+  "boardsWithDifferentContract": 19,
+  "doubleDummyImps": -39,
+  "doubleDummyBoards": 19,
+  "geminiCalls": 211,
+  "agreementWithRobots": 0.583,
+  "meanConfidence": 0.689,
+  "api": {
+   "requests": 212,
+   "retries": 11,
+   "inputTokens": 153347,
+   "usageFieldsSeen": [
+    "total_tokens",
+    "total_input_tokens",
+    "input_tokens_by_modality",
+    "total_output_tokens"
+   ],
+   "estimatedCostUsd": 0.0153,
+   "latencyMs": {
+    "p50": 164,
+    "p90": 284,
+    "max": 29463
+   }
+  }
+ },
+ "boards": [
+  {
+   "board": 1,
+   "dealer": "N",
+   "vul": "none",
+   "open": {
+    "contract": "3D by E",
+    "tricks": 5,
+    "score": 200,
+    "auction": "N:Pass E:1D S:1S W:2D N:Pass E:Pass S:2S W:Pass N:Pass E:3D S:Pass W:Pass N:Pass"
+   },
+   "closed": {
+    "contract": "4H by W",
+    "tricks": 8,
+    "score": 100,
+    "auction": "N:Pass E:1C S:1S W:2H N:Pass E:3H S:Pass W:4H N:Pass E:Pass S:Pass"
+   },
+   "imps": 3,
+   "ddImps": -2,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 0,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9690555823253335
+    },
+    {
+     "seat": "S",
+     "index": 2,
+     "gemini": "1S",
+     "robot": "1S",
+     "confidence": 0.8281136917005485
+    },
+    {
+     "seat": "N",
+     "index": 4,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.4697654494023309
+    },
+    {
+     "seat": "S",
+     "index": 6,
+     "gemini": "2S",
+     "robot": "Pass",
+     "confidence": 0.616103701276797
+    },
+    {
+     "seat": "N",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.7674674995577205
+    },
+    {
+     "seat": "S",
+     "index": 10,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.41452489207652465
+    },
+    {
+     "seat": "N",
+     "index": 12,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.6999784915478651
+    },
+    {
+     "seat": "E",
+     "index": 1,
+     "gemini": "1C",
+     "robot": "1D",
+     "confidence": 0.6158568667028429
+    },
+    {
+     "seat": "W",
+     "index": 3,
+     "gemini": "2H",
+     "robot": "X",
+     "confidence": 0.8762201041441765
+    },
+    {
+     "seat": "E",
+     "index": 5,
+     "gemini": "3H",
+     "robot": "2NT",
+     "confidence": 0.424418087217548
+    },
+    {
+     "seat": "W",
+     "index": 7,
+     "gemini": "4H",
+     "robot": "Pass",
+     "confidence": 0.5338030320857632
+    },
+    {
+     "seat": "E",
+     "index": 9,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9163519528211422
+    }
+   ]
+  },
+  {
+   "board": 2,
+   "dealer": "E",
+   "vul": "NS",
+   "open": {
+    "contract": "4S by S",
+    "tricks": 10,
+    "score": 620,
+    "auction": "E:Pass S:Pass W:1H N:X E:2H S:2S W:3H N:4S E:Pass S:Pass W:Pass"
+   },
+   "closed": {
+    "contract": "2H by W",
+    "tricks": 8,
+    "score": -110,
+    "auction": "E:Pass S:Pass W:1H N:1NT E:Pass S:Pass W:2H N:Pass E:Pass S:Pass"
+   },
+   "imps": 12,
+   "ddImps": 12,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9446814726390361
+    },
+    {
+     "seat": "N",
+     "index": 3,
+     "gemini": "X",
+     "robot": "1NT",
+     "confidence": 0.877770297237178
+    },
+    {
+     "seat": "S",
+     "index": 5,
+     "gemini": "2S",
+     "robot": "3D",
+     "confidence": 0.765851421193268
+    },
+    {
+     "seat": "N",
+     "index": 7,
+     "gemini": "4S",
+     "robot": "4S",
+     "confidence": 0.7815615711739371
+    },
+    {
+     "seat": "S",
+     "index": 9,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9753112400742745
+    },
+    {
+     "seat": "E",
+     "index": 0,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9305468330354844
+    },
+    {
+     "seat": "W",
+     "index": 2,
+     "gemini": "1H",
+     "robot": "1H",
+     "confidence": 0.9140224347155324
+    },
+    {
+     "seat": "E",
+     "index": 4,
+     "gemini": "Pass",
+     "robot": "2H",
+     "confidence": 0.596857589866801
+    },
+    {
+     "seat": "W",
+     "index": 6,
+     "gemini": "2H",
+     "robot": "Pass",
+     "confidence": 0.7066572975407331
+    },
+    {
+     "seat": "E",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.6687853177770994
+    }
+   ]
+  },
+  {
+   "board": 3,
+   "dealer": "S",
+   "vul": "EW",
+   "open": {
+    "contract": "3NT by S",
+    "tricks": 0,
+    "score": 0,
+    "auction": "S:1NT W:Pass N:2D E:Pass S:2H W:Pass N:3NT E:Pass S:Pass W:Pass"
+   },
+   "closed": {
+    "contract": "3NT by S",
+    "tricks": 0,
+    "score": 0,
+    "auction": "S:1NT W:Pass N:2C E:Pass S:2S W:Pass N:3NT E:Pass S:Pass W:Pass"
+   },
+   "imps": 0,
+   "ddImps": 0,
+   "sameContract": true,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 0,
+     "gemini": "1NT",
+     "robot": "1NT",
+     "confidence": 0.9484235058643616
+    },
+    {
+     "seat": "N",
+     "index": 2,
+     "gemini": "2D",
+     "robot": "2C",
+     "confidence": 0.4133856001525096
+    },
+    {
+     "seat": "S",
+     "index": 4,
+     "gemini": "2H",
+     "robot": "2H",
+     "confidence": 0.8813782503948976
+    },
+    {
+     "seat": "N",
+     "index": 6,
+     "gemini": "3NT",
+     "robot": "3NT",
+     "confidence": 0.38159255385751584
+    },
+    {
+     "seat": "S",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "4H",
+     "confidence": 0.7812766455646932
+    },
+    {
+     "seat": "W",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9296008788505253
+    },
+    {
+     "seat": "E",
+     "index": 3,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9652933702048339
+    },
+    {
+     "seat": "W",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.8345650282772263
+    },
+    {
+     "seat": "E",
+     "index": 7,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9546581375296209
+    },
+    {
+     "seat": "W",
+     "index": 9,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.6820185966900013
+    }
+   ]
+  },
+  {
+   "board": 4,
+   "dealer": "W",
+   "vul": "all",
+   "open": {
+    "contract": "3NT by N",
+    "tricks": 8,
+    "score": -100,
+    "auction": "W:Pass N:1D E:Pass S:1H W:Pass N:2C E:Pass S:2S W:Pass N:3NT E:Pass S:Pass W:Pass"
+   },
+   "closed": {
+    "contract": "2SX by E",
+    "tricks": 5,
+    "score": 800,
+    "auction": "W:2H N:Pass E:2S S:Pass W:Pass N:X E:Pass S:Pass W:Pass"
+   },
+   "imps": -14,
+   "ddImps": -11,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 1,
+     "gemini": "1D",
+     "robot": "1D",
+     "confidence": 0.4807252585957668
+    },
+    {
+     "seat": "S",
+     "index": 3,
+     "gemini": "1H",
+     "robot": "1S",
+     "confidence": 0.4742630972933813
+    },
+    {
+     "seat": "N",
+     "index": 5,
+     "gemini": "2C",
+     "robot": "2C",
+     "confidence": 0.7654609203291207
+    },
+    {
+     "seat": "S",
+     "index": 7,
+     "gemini": "2S",
+     "robot": "Pass",
+     "confidence": 0.8209036518194391
+    },
+    {
+     "seat": "N",
+     "index": 9,
+     "gemini": "3NT",
+     "robot": "Pass",
+     "confidence": 0.4805864628364952
+    },
+    {
+     "seat": "S",
+     "index": 11,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.4778361884077551
+    },
+    {
+     "seat": "W",
+     "index": 0,
+     "gemini": "2H",
+     "robot": "Pass",
+     "confidence": 0.7849872853323787
+    },
+    {
+     "seat": "E",
+     "index": 2,
+     "gemini": "2S",
+     "robot": "Pass",
+     "confidence": 0.3958764988534082
+    },
+    {
+     "seat": "W",
+     "index": 4,
+     "gemini": "Pass",
+     "robot": "3H",
+     "confidence": 0.7746700074815679
+    },
+    {
+     "seat": "E",
+     "index": 6,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.5148093247199467
+    },
+    {
+     "seat": "W",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "3H",
+     "confidence": 0.3901804974237851
+    }
+   ]
+  },
+  {
+   "board": 5,
+   "dealer": "N",
+   "vul": "NS",
+   "open": {
+    "contract": "1NT by S",
+    "tricks": 5,
+    "score": -200,
+    "auction": "N:1C E:1D S:1H W:Pass N:1S E:Pass S:1NT W:Pass N:Pass E:Pass"
+   },
+   "closed": {
+    "contract": "2S by W",
+    "tricks": 6,
+    "score": 100,
+    "auction": "N:1C E:1D S:X W:1S N:Pass E:2S S:Pass W:Pass N:Pass"
+   },
+   "imps": -7,
+   "ddImps": -1,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 0,
+     "gemini": "1C",
+     "robot": "1C",
+     "confidence": 0.9304537501839979
+    },
+    {
+     "seat": "S",
+     "index": 2,
+     "gemini": "1H",
+     "robot": "X",
+     "confidence": 0.8690356418942154
+    },
+    {
+     "seat": "N",
+     "index": 4,
+     "gemini": "1S",
+     "robot": "1S",
+     "confidence": 0.6689421937886433
+    },
+    {
+     "seat": "S",
+     "index": 6,
+     "gemini": "1NT",
+     "robot": "2NT",
+     "confidence": 0.340208929164532
+    },
+    {
+     "seat": "N",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.4706619315836339
+    },
+    {
+     "seat": "E",
+     "index": 1,
+     "gemini": "1D",
+     "robot": "1D",
+     "confidence": 0.7637961247999049
+    },
+    {
+     "seat": "W",
+     "index": 3,
+     "gemini": "1S",
+     "robot": "Pass",
+     "confidence": 0.8005204654680969
+    },
+    {
+     "seat": "E",
+     "index": 5,
+     "gemini": "2S",
+     "robot": "Pass",
+     "confidence": 0.558844454469139
+    },
+    {
+     "seat": "W",
+     "index": 7,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.8394640340866067
+    }
+   ]
+  },
+  {
+   "board": 6,
+   "dealer": "E",
+   "vul": "EW",
+   "open": {
+    "contract": "4H by N",
+    "tricks": 10,
+    "score": 420,
+    "auction": "E:Pass S:1C W:1D N:1H E:2D S:2H W:3D N:4H E:Pass S:Pass W:Pass"
+   },
+   "closed": {
+    "contract": "4S by W",
+    "tricks": 8,
+    "score": 200,
+    "auction": "E:Pass S:Pass W:1D N:X E:XX S:2C W:2S N:3C E:3S S:4C W:4S N:Pass E:Pass S:Pass"
+   },
+   "imps": 6,
+   "ddImps": -2,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 1,
+     "gemini": "1C",
+     "robot": "Pass",
+     "confidence": 0.6346889223951343
+    },
+    {
+     "seat": "N",
+     "index": 3,
+     "gemini": "1H",
+     "robot": "2C",
+     "confidence": 0.8744792277444063
+    },
+    {
+     "seat": "S",
+     "index": 5,
+     "gemini": "2H",
+     "robot": "2H",
+     "confidence": 0.6812740617030161
+    },
+    {
+     "seat": "N",
+     "index": 7,
+     "gemini": "4H",
+     "robot": "4H",
+     "confidence": 0.5572906013540736
+    },
+    {
+     "seat": "S",
+     "index": 9,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.970404799590273
+    },
+    {
+     "seat": "E",
+     "index": 0,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9275014522420119
+    },
+    {
+     "seat": "W",
+     "index": 2,
+     "gemini": "1D",
+     "robot": "Pass",
+     "confidence": 0.44213146509377294
+    },
+    {
+     "seat": "E",
+     "index": 4,
+     "gemini": "XX",
+     "robot": "1S",
+     "confidence": 0.7384715120626264
+    },
+    {
+     "seat": "W",
+     "index": 6,
+     "gemini": "2S",
+     "robot": "Pass",
+     "confidence": 0.48343837516837623
+    },
+    {
+     "seat": "E",
+     "index": 8,
+     "gemini": "3S",
+     "robot": "3S",
+     "confidence": 0.5671382459323656
+    },
+    {
+     "seat": "W",
+     "index": 10,
+     "gemini": "4S",
+     "robot": "Pass",
+     "confidence": 0.6455194604185543
+    },
+    {
+     "seat": "E",
+     "index": 12,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.94356214689103
+    }
+   ]
+  },
+  {
+   "board": 7,
+   "dealer": "S",
+   "vul": "all",
+   "open": {
+    "contract": "4D by W",
+    "tricks": 9,
+    "score": 100,
+    "auction": "S:Pass W:1D N:2H E:3D S:3H W:4D N:Pass E:Pass S:Pass"
+   },
+   "closed": {
+    "contract": "3H by N",
+    "tricks": 9,
+    "score": 140,
+    "auction": "S:Pass W:1D N:1H E:2C S:3H W:Pass N:Pass E:Pass"
+   },
+   "imps": -1,
+   "ddImps": -7,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 0,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9189919071753923
+    },
+    {
+     "seat": "N",
+     "index": 2,
+     "gemini": "2H",
+     "robot": "1H",
+     "confidence": 0.774021374618813
+    },
+    {
+     "seat": "S",
+     "index": 4,
+     "gemini": "3H",
+     "robot": "3H",
+     "confidence": 0.38016950747104733
+    },
+    {
+     "seat": "N",
+     "index": 6,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.6400582231643848
+    },
+    {
+     "seat": "S",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.5794269258404878
+    },
+    {
+     "seat": "W",
+     "index": 1,
+     "gemini": "1D",
+     "robot": "1D",
+     "confidence": 0.9444253812522817
+    },
+    {
+     "seat": "E",
+     "index": 3,
+     "gemini": "2C",
+     "robot": "2D",
+     "confidence": 0.3312069298442099
+    },
+    {
+     "seat": "W",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "4C",
+     "confidence": 0.3995031216858426
+    },
+    {
+     "seat": "E",
+     "index": 7,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.47529686640272084
+    }
+   ]
+  },
+  {
+   "board": 8,
+   "dealer": "W",
+   "vul": "none",
+   "open": {
+    "contract": "4C by E",
+    "tricks": 9,
+    "score": 50,
+    "auction": "W:Pass N:Pass E:1C S:3S W:Pass N:Pass E:4C S:Pass W:Pass N:Pass"
+   },
+   "closed": {
+    "contract": "3SXX by S",
+    "tricks": 6,
+    "score": -1000,
+    "auction": "W:2H N:Pass E:3C S:3S W:Pass N:Pass E:X S:XX W:Pass N:Pass E:Pass"
+   },
+   "imps": 14,
+   "ddImps": -14,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.982260611469956
+    },
+    {
+     "seat": "S",
+     "index": 3,
+     "gemini": "3S",
+     "robot": "1S",
+     "confidence": 0.39396032819822746
+    },
+    {
+     "seat": "N",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.585492644242534
+    },
+    {
+     "seat": "S",
+     "index": 7,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.5790714805852398
+    },
+    {
+     "seat": "N",
+     "index": 9,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.7345584457184141
+    },
+    {
+     "seat": "W",
+     "index": 0,
+     "gemini": "2H",
+     "robot": "Pass",
+     "confidence": 0.6404872079225584
+    },
+    {
+     "seat": "E",
+     "index": 2,
+     "gemini": "3C",
+     "robot": "Pass",
+     "confidence": 0.3990428634002192
+    },
+    {
+     "seat": "W",
+     "index": 4,
+     "gemini": "Pass",
+     "robot": "4H",
+     "confidence": 0.7773207286895897
+    },
+    {
+     "seat": "E",
+     "index": 6,
+     "gemini": "X",
+     "robot": "Pass",
+     "confidence": 0.39697736315242355
+    },
+    {
+     "seat": "W",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "4H",
+     "confidence": 0.3672432510257757
+    },
+    {
+     "seat": "E",
+     "index": 10,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.28898737817266074
+    }
+   ]
+  },
+  {
+   "board": 9,
+   "dealer": "N",
+   "vul": "EW",
+   "open": {
+    "contract": "5D by S",
+    "tricks": 13,
+    "score": 440,
+    "auction": "N:1C E:Pass S:1D W:1S N:X E:2S S:3D W:3S N:4C E:Pass S:5D W:Pass N:Pass E:Pass"
+   },
+   "closed": {
+    "contract": "4S by E",
+    "tricks": 9,
+    "score": 100,
+    "auction": "N:1C E:2S S:3D W:4S N:Pass E:Pass S:Pass"
+   },
+   "imps": 8,
+   "ddImps": -4,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 0,
+     "gemini": "1C",
+     "robot": "1C",
+     "confidence": 0.9283895455103157
+    },
+    {
+     "seat": "S",
+     "index": 2,
+     "gemini": "1D",
+     "robot": "1D",
+     "confidence": 0.6562598146062336
+    },
+    {
+     "seat": "N",
+     "index": 4,
+     "gemini": "X",
+     "robot": "2C",
+     "confidence": 0.39892416680370163
+    },
+    {
+     "seat": "S",
+     "index": 6,
+     "gemini": "3D",
+     "robot": "Pass",
+     "confidence": 0.36069361802517025
+    },
+    {
+     "seat": "N",
+     "index": 8,
+     "gemini": "4C",
+     "robot": "Pass",
+     "confidence": 0.27993872879081333
+    },
+    {
+     "seat": "S",
+     "index": 10,
+     "gemini": "5D",
+     "robot": "Pass",
+     "confidence": 0.6093831499698846
+    },
+    {
+     "seat": "N",
+     "index": 12,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.721241344697256
+    },
+    {
+     "seat": "E",
+     "index": 1,
+     "gemini": "2S",
+     "robot": "Pass",
+     "confidence": 0.46281847600268256
+    },
+    {
+     "seat": "W",
+     "index": 3,
+     "gemini": "4S",
+     "robot": "3S",
+     "confidence": 0.653281957108271
+    },
+    {
+     "seat": "E",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9705360065805041
+    }
+   ]
+  },
+  {
+   "board": 10,
+   "dealer": "E",
+   "vul": "all",
+   "open": {
+    "contract": "3NT by N",
+    "tricks": 6,
+    "score": -300,
+    "auction": "E:Pass S:Pass W:Pass N:1H E:Pass S:1S W:Pass N:2C E:Pass S:2D W:Pass N:2NT E:Pass S:3NT W:Pass N:Pass E:Pass"
+   },
+   "closed": {
+    "contract": "4H by N",
+    "tricks": 7,
+    "score": -300,
+    "auction": "E:Pass S:Pass W:Pass N:1H E:Pass S:1S W:X N:2C E:2D S:2H W:3D N:4H E:Pass S:Pass W:Pass"
+   },
+   "imps": 0,
+   "ddImps": -1,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9506494825906399
+    },
+    {
+     "seat": "N",
+     "index": 3,
+     "gemini": "1H",
+     "robot": "1H",
+     "confidence": 0.9666549385098676
+    },
+    {
+     "seat": "S",
+     "index": 5,
+     "gemini": "1S",
+     "robot": "1S",
+     "confidence": 0.8840848760530876
+    },
+    {
+     "seat": "N",
+     "index": 7,
+     "gemini": "2C",
+     "robot": "2C",
+     "confidence": 0.8040799221847619
+    },
+    {
+     "seat": "S",
+     "index": 9,
+     "gemini": "2D",
+     "robot": "2H",
+     "confidence": 0.23155864289455894
+    },
+    {
+     "seat": "N",
+     "index": 11,
+     "gemini": "2NT",
+     "robot": "Pass",
+     "confidence": 0.3479944406410671
+    },
+    {
+     "seat": "S",
+     "index": 13,
+     "gemini": "3NT",
+     "robot": "Pass",
+     "confidence": 0.548090086444094
+    },
+    {
+     "seat": "N",
+     "index": 15,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9497594674911237
+    },
+    {
+     "seat": "E",
+     "index": 0,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.928365892926129
+    },
+    {
+     "seat": "W",
+     "index": 2,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.5048248912571569
+    },
+    {
+     "seat": "E",
+     "index": 4,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9263490596303304
+    },
+    {
+     "seat": "W",
+     "index": 6,
+     "gemini": "X",
+     "robot": "Pass",
+     "confidence": 0.6054385645903705
+    },
+    {
+     "seat": "E",
+     "index": 8,
+     "gemini": "2D",
+     "robot": "2S",
+     "confidence": 0.6126820580016517
+    },
+    {
+     "seat": "W",
+     "index": 10,
+     "gemini": "3D",
+     "robot": "3D",
+     "confidence": 0.5069249732000465
+    },
+    {
+     "seat": "E",
+     "index": 12,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9097738596048018
+    },
+    {
+     "seat": "W",
+     "index": 14,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.8754995221543947
+    }
+   ]
+  },
+  {
+   "board": 11,
+   "dealer": "S",
+   "vul": "none",
+   "open": {
+    "contract": "5D by W",
+    "tricks": 10,
+    "score": 50,
+    "auction": "S:Pass W:1D N:1S E:2D S:2S W:3D N:Pass E:5D S:Pass W:Pass N:Pass"
+   },
+   "closed": {
+    "contract": "3NT by E",
+    "tricks": 9,
+    "score": -400,
+    "auction": "S:Pass W:1D N:Pass E:1S S:Pass W:2C N:Pass E:2NT S:Pass W:3NT N:Pass E:Pass S:Pass"
+   },
+   "imps": 10,
+   "ddImps": 0,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 0,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9335453977182165
+    },
+    {
+     "seat": "N",
+     "index": 2,
+     "gemini": "1S",
+     "robot": "Pass",
+     "confidence": 0.4946238535619982
+    },
+    {
+     "seat": "S",
+     "index": 4,
+     "gemini": "2S",
+     "robot": "3S",
+     "confidence": 0.6366428061872154
+    },
+    {
+     "seat": "N",
+     "index": 6,
+     "gemini": "Pass",
+     "robot": "3S",
+     "confidence": 0.7447869618078337
+    },
+    {
+     "seat": "S",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9337020056098272
+    },
+    {
+     "seat": "N",
+     "index": 10,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.85460990495089
+    },
+    {
+     "seat": "W",
+     "index": 1,
+     "gemini": "1D",
+     "robot": "1D",
+     "confidence": 0.9555621077304681
+    },
+    {
+     "seat": "E",
+     "index": 3,
+     "gemini": "1S",
+     "robot": "1S",
+     "confidence": 0.8712259719206125
+    },
+    {
+     "seat": "W",
+     "index": 5,
+     "gemini": "2C",
+     "robot": "2C",
+     "confidence": 0.8361942946251592
+    },
+    {
+     "seat": "E",
+     "index": 7,
+     "gemini": "2NT",
+     "robot": "2D",
+     "confidence": 0.6820937079343204
+    },
+    {
+     "seat": "W",
+     "index": 9,
+     "gemini": "3NT",
+     "robot": "Pass",
+     "confidence": 0.6767267729696949
+    },
+    {
+     "seat": "E",
+     "index": 11,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9674827002028094
+    }
+   ]
+  },
+  {
+   "board": 12,
+   "dealer": "W",
+   "vul": "NS",
+   "open": {
+    "contract": "4H by W",
+    "tricks": 11,
+    "score": -450,
+    "auction": "W:1H N:2S E:4H S:Pass W:Pass N:Pass"
+   },
+   "closed": {
+    "contract": "3NT by E",
+    "tricks": 10,
+    "score": -430,
+    "auction": "W:1H N:Pass E:1S S:Pass W:2D N:Pass E:3NT S:Pass W:Pass N:Pass"
+   },
+   "imps": -1,
+   "ddImps": 3,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 1,
+     "gemini": "2S",
+     "robot": "Pass",
+     "confidence": 0.35319286424471835
+    },
+    {
+     "seat": "S",
+     "index": 3,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9382784058495026
+    },
+    {
+     "seat": "N",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.6585705618673906
+    },
+    {
+     "seat": "W",
+     "index": 0,
+     "gemini": "1H",
+     "robot": "1H",
+     "confidence": 0.8949100614391703
+    },
+    {
+     "seat": "E",
+     "index": 2,
+     "gemini": "1S",
+     "robot": "4H",
+     "confidence": 0.7534626338660382
+    },
+    {
+     "seat": "W",
+     "index": 4,
+     "gemini": "2D",
+     "robot": "2D",
+     "confidence": 0.6628792802081969
+    },
+    {
+     "seat": "E",
+     "index": 6,
+     "gemini": "3NT",
+     "robot": "4H",
+     "confidence": 0.5599773755283876
+    },
+    {
+     "seat": "W",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.42512894323675227
+    }
+   ]
+  },
+  {
+   "board": 13,
+   "dealer": "N",
+   "vul": "all",
+   "open": {
+    "contract": "3NT by S",
+    "tricks": 6,
+    "score": -300,
+    "auction": "N:1D E:Pass S:2C W:Pass N:2S E:Pass S:3NT W:Pass N:Pass E:Pass"
+   },
+   "closed": {
+    "contract": "2C by S",
+    "tricks": 9,
+    "score": 110,
+    "auction": "N:Pass E:Pass S:1C W:Pass N:1S E:Pass S:2C W:Pass N:Pass E:Pass"
+   },
+   "imps": -9,
+   "ddImps": -6,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 0,
+     "gemini": "1D",
+     "robot": "Pass",
+     "confidence": 0.6648592248719882
+    },
+    {
+     "seat": "S",
+     "index": 2,
+     "gemini": "2C",
+     "robot": "1H",
+     "confidence": 0.8914347918433975
+    },
+    {
+     "seat": "N",
+     "index": 4,
+     "gemini": "2S",
+     "robot": "2D",
+     "confidence": 0.5157924745986519
+    },
+    {
+     "seat": "S",
+     "index": 6,
+     "gemini": "3NT",
+     "robot": "3NT",
+     "confidence": 0.4870624233667358
+    },
+    {
+     "seat": "N",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9444364852898394
+    },
+    {
+     "seat": "E",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9684398988471501
+    },
+    {
+     "seat": "W",
+     "index": 3,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.7651886293411659
+    },
+    {
+     "seat": "E",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9088444747061546
+    },
+    {
+     "seat": "W",
+     "index": 7,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.8945030838669945
+    },
+    {
+     "seat": "E",
+     "index": 9,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.44872537904106374
+    }
+   ]
+  },
+  {
+   "board": 14,
+   "dealer": "E",
+   "vul": "none",
+   "open": {
+    "contract": "4S by N",
+    "tricks": 10,
+    "score": 420,
+    "auction": "E:Pass S:Pass W:1D N:X E:Pass S:1H W:Pass N:4S E:Pass S:Pass W:Pass"
+   },
+   "closed": {
+    "contract": "3D by W",
+    "tricks": 7,
+    "score": 100,
+    "auction": "E:Pass S:Pass W:1D N:X E:Pass S:1H W:2D N:2S E:Pass S:Pass W:3D N:Pass E:Pass S:Pass"
+   },
+   "imps": 8,
+   "ddImps": 11,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9873779729188307
+    },
+    {
+     "seat": "N",
+     "index": 3,
+     "gemini": "X",
+     "robot": "X",
+     "confidence": 0.7907031396700391
+    },
+    {
+     "seat": "S",
+     "index": 5,
+     "gemini": "1H",
+     "robot": "1H",
+     "confidence": 0.9590026096319159
+    },
+    {
+     "seat": "N",
+     "index": 7,
+     "gemini": "4S",
+     "robot": "1S",
+     "confidence": 0.2818477029554406
+    },
+    {
+     "seat": "S",
+     "index": 9,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9815031682393975
+    },
+    {
+     "seat": "E",
+     "index": 0,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9913214488215741
+    },
+    {
+     "seat": "W",
+     "index": 2,
+     "gemini": "1D",
+     "robot": "1D",
+     "confidence": 0.9592288748506013
+    },
+    {
+     "seat": "E",
+     "index": 4,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.5462101671543929
+    },
+    {
+     "seat": "W",
+     "index": 6,
+     "gemini": "2D",
+     "robot": "Pass",
+     "confidence": 0.3192919291083995
+    },
+    {
+     "seat": "E",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.7804505587579372
+    },
+    {
+     "seat": "W",
+     "index": 10,
+     "gemini": "3D",
+     "robot": "Pass",
+     "confidence": 0.542304787922182
+    },
+    {
+     "seat": "E",
+     "index": 12,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.935842478231435
+    }
+   ]
+  },
+  {
+   "board": 15,
+   "dealer": "S",
+   "vul": "NS",
+   "open": {
+    "contract": "4H by N",
+    "tricks": 8,
+    "score": -200,
+    "auction": "S:3C W:Pass N:3H E:Pass S:3NT W:Pass N:4H E:Pass S:Pass W:Pass"
+   },
+   "closed": {
+    "contract": "4S by W",
+    "tricks": 12,
+    "score": -480,
+    "auction": "S:Pass W:1S N:Pass E:2D S:Pass W:2H N:Pass E:3S S:Pass W:4S N:Pass E:Pass S:Pass"
+   },
+   "imps": 7,
+   "ddImps": 9,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 0,
+     "gemini": "3C",
+     "robot": "Pass",
+     "confidence": 0.6900705875667944
+    },
+    {
+     "seat": "N",
+     "index": 2,
+     "gemini": "3H",
+     "robot": "Pass",
+     "confidence": 0.7746642454081583
+    },
+    {
+     "seat": "S",
+     "index": 4,
+     "gemini": "3NT",
+     "robot": "4C",
+     "confidence": 0.3228416260516411
+    },
+    {
+     "seat": "N",
+     "index": 6,
+     "gemini": "4H",
+     "robot": "Pass",
+     "confidence": 0.4846969627863424
+    },
+    {
+     "seat": "S",
+     "index": 8,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.8707944826965625
+    },
+    {
+     "seat": "W",
+     "index": 1,
+     "gemini": "1S",
+     "robot": "1S",
+     "confidence": 0.8628560425958975
+    },
+    {
+     "seat": "E",
+     "index": 3,
+     "gemini": "2D",
+     "robot": "4S",
+     "confidence": 0.7466793826928184
+    },
+    {
+     "seat": "W",
+     "index": 5,
+     "gemini": "2H",
+     "robot": "2H",
+     "confidence": 0.9054561390612819
+    },
+    {
+     "seat": "E",
+     "index": 7,
+     "gemini": "3S",
+     "robot": "3S",
+     "confidence": 0.4741042937125616
+    },
+    {
+     "seat": "W",
+     "index": 9,
+     "gemini": "4S",
+     "robot": "4S",
+     "confidence": 0.6576324741570476
+    },
+    {
+     "seat": "E",
+     "index": 11,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.5414990359388734
+    }
+   ]
+  },
+  {
+   "board": 16,
+   "dealer": "W",
+   "vul": "EW",
+   "open": {
+    "contract": "4S by W",
+    "tricks": 10,
+    "score": -620,
+    "auction": "W:1D N:1H E:X S:XX W:1S N:2H E:4S S:Pass W:Pass N:Pass"
+   },
+   "closed": {
+    "contract": "6S by W",
+    "tricks": 10,
+    "score": 200,
+    "auction": "W:1D N:Pass E:2C S:Pass W:2S N:Pass E:3S S:Pass W:4S N:Pass E:4NT S:Pass W:5D N:Pass E:6S S:Pass W:Pass N:Pass"
+   },
+   "imps": -13,
+   "ddImps": -5,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 1,
+     "gemini": "1H",
+     "robot": "Pass",
+     "confidence": 0.670169412301442
+    },
+    {
+     "seat": "S",
+     "index": 3,
+     "gemini": "XX",
+     "robot": "2H",
+     "confidence": 0.41728130002427366
+    },
+    {
+     "seat": "N",
+     "index": 5,
+     "gemini": "2H",
+     "robot": "Pass",
+     "confidence": 0.5306294232787213
+    },
+    {
+     "seat": "S",
+     "index": 7,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9145835688172387
+    },
+    {
+     "seat": "N",
+     "index": 9,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9587876001998509
+    },
+    {
+     "seat": "W",
+     "index": 0,
+     "gemini": "1D",
+     "robot": "1D",
+     "confidence": 0.8579567459806273
+    },
+    {
+     "seat": "E",
+     "index": 2,
+     "gemini": "2C",
+     "robot": "1S",
+     "confidence": 0.7884440323922584
+    },
+    {
+     "seat": "W",
+     "index": 4,
+     "gemini": "2S",
+     "robot": "2D",
+     "confidence": 0.5112197079291189
+    },
+    {
+     "seat": "E",
+     "index": 6,
+     "gemini": "3S",
+     "robot": "4S",
+     "confidence": 0.4553516999320531
+    },
+    {
+     "seat": "W",
+     "index": 8,
+     "gemini": "4S",
+     "robot": "Pass",
+     "confidence": 0.5385378288572036
+    },
+    {
+     "seat": "E",
+     "index": 10,
+     "gemini": "4NT",
+     "robot": "Pass",
+     "confidence": 0.7649049570846366
+    },
+    {
+     "seat": "W",
+     "index": 12,
+     "gemini": "5D",
+     "robot": "5C",
+     "confidence": 0.4428834322671033
+    },
+    {
+     "seat": "E",
+     "index": 14,
+     "gemini": "6S",
+     "robot": "6S",
+     "confidence": 0.5980100616834281
+    },
+    {
+     "seat": "W",
+     "index": 16,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9124483316011889
+    }
+   ]
+  },
+  {
+   "board": 17,
+   "dealer": "N",
+   "vul": "none",
+   "open": {
+    "contract": "4S by N",
+    "tricks": 10,
+    "score": 420,
+    "auction": "N:4S E:Pass S:Pass W:Pass"
+   },
+   "closed": {
+    "contract": "2NT by S",
+    "tricks": 6,
+    "score": -100,
+    "auction": "N:1S E:Pass S:2D W:Pass N:2S E:Pass S:2NT W:Pass N:Pass E:Pass"
+   },
+   "imps": 11,
+   "ddImps": 7,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 0,
+     "gemini": "4S",
+     "robot": "1S",
+     "confidence": 0.5435506659390631
+    },
+    {
+     "seat": "S",
+     "index": 2,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.7041329156074763
+    },
+    {
+     "seat": "E",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9116904993379618
+    },
+    {
+     "seat": "W",
+     "index": 3,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.4871565151745919
+    },
+    {
+     "seat": "E",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.7803876858856463
+    },
+    {
+     "seat": "W",
+     "index": 7,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9306169131379605
+    },
+    {
+     "seat": "E",
+     "index": 9,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.8143287369505929
+    }
+   ]
+  },
+  {
+   "board": 18,
+   "dealer": "E",
+   "vul": "NS",
+   "open": {
+    "contract": "3NT by W",
+    "tricks": 10,
+    "score": -430,
+    "auction": "E:1D S:Pass W:2NT N:3H E:3NT S:Pass W:Pass N:Pass"
+   },
+   "closed": {
+    "contract": "3NT by E",
+    "tricks": 10,
+    "score": -430,
+    "auction": "E:1C S:Pass W:3C N:Pass E:3NT S:Pass W:Pass N:Pass"
+   },
+   "imps": 0,
+   "ddImps": -11,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9864893411376321
+    },
+    {
+     "seat": "N",
+     "index": 3,
+     "gemini": "3H",
+     "robot": "Pass",
+     "confidence": 0.2358162128364838
+    },
+    {
+     "seat": "S",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9248177927980757
+    },
+    {
+     "seat": "N",
+     "index": 7,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.7154142321868115
+    },
+    {
+     "seat": "E",
+     "index": 0,
+     "gemini": "1C",
+     "robot": "1D",
+     "confidence": 0.7046819637154017
+    },
+    {
+     "seat": "W",
+     "index": 2,
+     "gemini": "3C",
+     "robot": "2NT",
+     "confidence": 0.44526690574264655
+    },
+    {
+     "seat": "E",
+     "index": 4,
+     "gemini": "3NT",
+     "robot": "5C",
+     "confidence": 0.5864758931625458
+    },
+    {
+     "seat": "W",
+     "index": 6,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.744365967336986
+    }
+   ]
+  },
+  {
+   "board": 19,
+   "dealer": "S",
+   "vul": "EW",
+   "open": {
+    "contract": "5C by S",
+    "tricks": 10,
+    "score": -50,
+    "auction": "S:Pass W:Pass N:1NT E:2H S:3C W:3H N:Pass E:Pass S:4C W:Pass N:5C E:Pass S:Pass W:Pass"
+   },
+   "closed": {
+    "contract": "2H by E",
+    "tricks": 8,
+    "score": -110,
+    "auction": "S:Pass W:Pass N:1NT E:2H S:Pass W:Pass N:Pass"
+   },
+   "imps": 2,
+   "ddImps": null,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "S",
+     "index": 0,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.4909460294961826
+    },
+    {
+     "seat": "N",
+     "index": 2,
+     "gemini": "1NT",
+     "robot": "1NT",
+     "confidence": 0.8575476325787682
+    },
+    {
+     "seat": "S",
+     "index": 4,
+     "gemini": "3C",
+     "robot": "Pass",
+     "confidence": 0.44529245752406343
+    },
+    {
+     "seat": "N",
+     "index": 6,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.3992463829549442
+    },
+    {
+     "seat": "S",
+     "index": 8,
+     "gemini": "4C",
+     "robot": "Pass",
+     "confidence": 0.35635537425626707
+    },
+    {
+     "seat": "N",
+     "index": 10,
+     "gemini": "5C",
+     "robot": "Pass",
+     "confidence": 0.5681823535481022
+    },
+    {
+     "seat": "S",
+     "index": 12,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9122323994824332
+    },
+    {
+     "seat": "W",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.9784172212835437
+    },
+    {
+     "seat": "E",
+     "index": 3,
+     "gemini": "2H",
+     "robot": "2H",
+     "confidence": 0.5880621698600561
+    },
+    {
+     "seat": "W",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.6210866673149537
+    }
+   ]
+  },
+  {
+   "board": 20,
+   "dealer": "W",
+   "vul": "all",
+   "open": {
+    "contract": "1NTX by W",
+    "tricks": 8,
+    "score": -380,
+    "auction": "W:1NT N:Pass E:Pass S:X W:Pass N:Pass E:Pass"
+   },
+   "closed": {
+    "contract": "2HXX by W",
+    "tricks": 6,
+    "score": 1000,
+    "auction": "W:1NT N:Pass E:2D S:Pass W:2H N:Pass E:Pass S:X W:XX N:Pass E:Pass S:Pass"
+   },
+   "imps": -16,
+   "ddImps": -17,
+   "sameContract": false,
+   "decisions": [
+    {
+     "seat": "N",
+     "index": 1,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.6286253750101344
+    },
+    {
+     "seat": "S",
+     "index": 3,
+     "gemini": "X",
+     "robot": "Pass",
+     "confidence": 0.8654942536708857
+    },
+    {
+     "seat": "N",
+     "index": 5,
+     "gemini": "Pass",
+     "robot": "2S",
+     "confidence": 0.36713921261050314
+    },
+    {
+     "seat": "W",
+     "index": 0,
+     "gemini": "1NT",
+     "robot": "1NT",
+     "confidence": 0.9577762279073272
+    },
+    {
+     "seat": "E",
+     "index": 2,
+     "gemini": "2D",
+     "robot": "Pass",
+     "confidence": 0.4727201084636078
+    },
+    {
+     "seat": "W",
+     "index": 4,
+     "gemini": "2H",
+     "robot": "2H",
+     "confidence": 0.8987742122368014
+    },
+    {
+     "seat": "E",
+     "index": 6,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.8471210299533535
+    },
+    {
+     "seat": "W",
+     "index": 8,
+     "gemini": "XX",
+     "robot": "Pass",
+     "confidence": 0.44769234509385664
+    },
+    {
+     "seat": "E",
+     "index": 10,
+     "gemini": "Pass",
+     "robot": "Pass",
+     "confidence": 0.7204604430134023
+    }
+   ]
+  }
+ ]
+}
