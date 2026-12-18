@@ -1,0 +1,41 @@
+# Experiment only: Gemini Decision bidding vs the robots. Runs on pushes to this
+# branch, never on main, and commits the results back to the branch.
+name: Gemini bidding trial
+
+on:
+  push:
+    branches: [experiment/gemini-decision]
+    paths: [bench/gemini/config.json, bench/gemini/match.ts, .github/workflows/gemini-bidding.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gemini-bidding
+  cancel-in-progress: false
+
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run the trial
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: npx vite-node bench/gemini/match.ts
+        continue-on-error: true
+      - name: Save results to the branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add bench/gemini/results || true
+          git diff --cached --quiet && echo "no results" && exit 0
+          git commit -m "Gemini bidding trial results"
+          git pull --rebase origin experiment/gemini-decision
+          git push origin HEAD:experiment/gemini-decision

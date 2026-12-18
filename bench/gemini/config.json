@@ -1,0 +1,9 @@
+{
+  "boards": 20,
+  "seed": 1218,
+  "model": "gemini-decision-2",
+  "fallbackModel": "gemini-decision-1",
+  "concurrency": 3,
+  "maxCostUsd": 0.8,
+  "doubleDummy": true
+}
