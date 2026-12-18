@@ -9,7 +9,7 @@ import { cardKey, handDiagram, parseCards } from "../src/engine/cards";
 import { applyPlay, playerView, startPlay } from "../src/engine/play";
 import type { AuctionState, Call, Card, PlayState, Seat } from "../src/engine/types";
 import { SEATS } from "../src/engine/types";
-import { askGemini, callLines, callPrompt, playLines, playPrompt } from "../src/ui/coach";
+import { apiBase, askAi, callLines, callPrompt, defaultAiSettings, listModels, loadAiSettings, playLines, playPrompt, type AiSettings } from "../src/ui/coach";
 
 const NV = { NS: false, EW: false };
 
@@ -152,35 +152,93 @@ describe("what Gemini is told", () => {
   });
 });
 
-describe("the Gemini client", () => {
+describe("the AI client", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const reply = (status: number, body: unknown) =>
     Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
+  const settings = (patch: Partial<AiSettings>): AiSettings => ({ ...defaultAiSettings(), ...patch });
 
-  it("sends the key in a header and returns the answer, without the model's thoughts", async () => {
+  it("goes through the relay by default, or straight to the provider without one", () => {
+    expect(apiBase(settings({}))).toBe("https://economy.companyresearch.org/proxy/gemini/v1beta");
+    expect(apiBase(settings({ relay: "" }))).toBe("https://generativelanguage.googleapis.com/v1beta");
+    expect(apiBase(settings({ provider: "deepseek", relay: "https://relay.example/" }))).toBe("https://relay.example/proxy/deepseek/v1");
+    expect(apiBase(settings({ provider: "openrouter", relay: "" }))).toBe("https://openrouter.ai/api/v1");
+    expect(apiBase(settings({ provider: "custom", baseUrl: "https://my.host/v1/" }))).toBe("https://my.host/v1");
+  });
+
+  it("sends a Gemini key in a header and returns the answer, without the model's thoughts", async () => {
     const fetch = vi.fn(() =>
       reply(200, { candidates: [{ content: { parts: [{ text: "thinking…", thought: true }, { text: "Lead the king." }] } }] }),
     );
     vi.stubGlobal("fetch", fetch);
-    const text = await askGemini({ key: "k-123", model: "gemini-3.8-flash" }, "Why?");
+    const text = await askAi(settings({ keys: { gemini: "k-123" } }), "Why?");
     expect(text).toBe("Lead the king.");
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent");
+    expect(url).toBe("https://economy.companyresearch.org/proxy/gemini/v1beta/models/gemini-3.8-flash:generateContent");
     expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("k-123");
     expect(url).not.toContain("k-123");
   });
 
-  it("asks again without a thinking level for a model that has none, and reports errors", async () => {
+  it("asks Gemini again without a thinking level for a model that has none, and reports errors", async () => {
     const fetch = vi
       .fn()
       .mockImplementationOnce(() => reply(400, { error: { message: "Thinking level is not supported for this model." } }))
       .mockImplementationOnce(() => reply(200, { candidates: [{ content: { parts: [{ text: "Fine." }] } }] }));
     vi.stubGlobal("fetch", fetch);
-    expect(await askGemini({ key: "k", model: "older" }, "Why?")).toBe("Fine.");
+    expect(await askAi(settings({ keys: { gemini: "k" }, models: { gemini: "older" } }), "Why?")).toBe("Fine.");
     expect(JSON.parse((fetch.mock.calls[1]![1] as RequestInit).body as string).generationConfig).toBeUndefined();
 
     vi.stubGlobal("fetch", vi.fn(() => reply(400, { error: { message: "API key not valid." } })));
-    await expect(askGemini({ key: "bad", model: "gemini-3.8-flash" }, "Why?")).rejects.toThrow("API key not valid.");
+    await expect(askAi(settings({ keys: { gemini: "bad" } }), "Why?")).rejects.toThrow("API key not valid.");
+  });
+
+  it("speaks OpenAI-compatible chat to DeepSeek and the Messages API to Claude", async () => {
+    const fetch = vi.fn(() => reply(200, { choices: [{ message: { content: "Draw trumps." } }] }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await askAi(settings({ provider: "deepseek", keys: { deepseek: "d-1" } }), "Why?")).toBe("Draw trumps.");
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://economy.companyresearch.org/proxy/deepseek/v1/chat/completions");
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer d-1");
+    expect(JSON.parse(init.body as string).model).toBe("deepseek-chat");
+
+    const claude = vi.fn(() => reply(200, { content: [{ type: "text", text: "Duck once." }] }));
+    vi.stubGlobal("fetch", claude);
+    expect(await askAi(settings({ provider: "anthropic", relay: "", keys: { anthropic: "a-1" } }), "Why?")).toBe("Duck once.");
+    const [claudeUrl, claudeInit] = claude.mock.calls[0] as unknown as [string, RequestInit];
+    expect(claudeUrl).toBe("https://api.anthropic.com/v1/messages");
+    expect((claudeInit.headers as Record<string, string>)["x-api-key"]).toBe("a-1");
+  });
+
+  it("needs a model where the provider has no default", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    await expect(askAi(settings({ provider: "openai", keys: { openai: "o" } }), "Why?")).rejects.toThrow("Choose a model first");
+  });
+
+  it("lists Gemini's text models when checking a key", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        reply(200, {
+          models: [
+            { name: "models/gemini-3.8-flash", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/text-embedding-004", supportedGenerationMethods: ["embedContent"] },
+          ],
+        }),
+      ),
+    );
+    expect(await listModels(settings({ keys: { gemini: "k" } }))).toEqual(["gemini-3.8-flash"]);
+  });
+
+  it("keeps a key saved by the first version", () => {
+    const store = new Map<string, string>([["baize-gemini-key", "old-key"]]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    const loaded = loadAiSettings();
+    expect(loaded.provider).toBe("gemini");
+    expect(loaded.keys.gemini).toBe("old-key");
   });
 });

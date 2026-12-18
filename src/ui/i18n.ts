@@ -113,6 +113,11 @@ export interface Copy {
   privacyTitle: string;
   privacyKey: string;
   privacyCards: string;
+  providerLabel: string;
+  baseUrlLabel: string;
+  relayLabel: string;
+  relayHelp: string;
+  modelMissing: string;
 }
 
 const EN: Copy = {
@@ -205,29 +210,34 @@ const EN: Copy = {
   suggestTitle: "Baize suggests {move}",
   bidIt: "Bid {call}",
   playIt: "Play {card}",
-  explain: "Explain with Gemini",
-  explaining: "Gemini is thinking…",
-  addKey: "Add a Gemini key for a fuller explanation",
+  explain: "Explain with {provider}",
+  explaining: "{provider} is thinking…",
+  addKey: "Add an AI key for a fuller explanation",
   hideAdvice: "Hide",
   coach: "Coach",
   coachEyebrow: "Coach",
-  coachTitle: "Explanations from Gemini",
-  coachLede: "Suggest works without a key: Baize’s own engine picks the call or card and tells you why. With your own Google Gemini API key, Explain adds a fuller explanation in plain words.",
-  keyLabel: "Your Gemini API key",
-  keyHelp: "Get a free key at Google AI Studio.",
+  coachTitle: "Explanations from an AI model",
+  coachLede: "Suggest works without a key: Baize’s own engine picks the call or card and tells you why. With your own API key for an AI provider, Explain adds a fuller explanation in plain words.",
+  keyLabel: "Your {provider} API key",
+  keyHelp: "Get a key from {provider}.",
   modelLabel: "Model",
   saveKey: "Save",
-  checkKey: "Check key",
+  checkKey: "Check key and load models",
   removeKey: "Remove key",
   keySaved: "Saved in this browser.",
   keyRemoved: "Key removed from this browser.",
   keyChecking: "Checking…",
-  keyWorks: "The key works with {model}.",
+  keyWorks: "The key works: {count} models listed.",
   keyMissing: "Paste a key first.",
-  keyFailed: "Gemini said: {error}",
+  keyFailed: "The AI provider said: {error}",
   privacyTitle: "What leaves this page",
-  privacyKey: "Your key is kept only in this browser and is sent only to Google, with each Explain request. Anyone using this browser can use it, so remove it on a shared computer. Google bills or limits your key, not Baize.",
+  privacyKey: "Your key is kept only in this browser. With each Explain request it goes to the AI provider, through the relay above if one is set. The relay passes requests on and keeps nothing. Anyone using this browser can use the key, so remove it on a shared computer. The provider bills or limits your key, not Baize.",
   privacyCards: "Each request carries only what you can see at the table: your hand, dummy once it is down, the auction and the cards played. Never a hidden hand.",
+  providerLabel: "Provider",
+  baseUrlLabel: "Base URL (OpenAI-compatible, such as https://host/v1)",
+  relayLabel: "Relay",
+  relayHelp: "Calls go through this relay, which helps where a provider is blocked, as in mainland China. Leave it empty to call the provider directly.",
+  modelMissing: "Choose a model: check the key to load the list.",
 };
 
 const ZH: Copy = {
@@ -320,29 +330,34 @@ const ZH: Copy = {
   suggestTitle: "白泽建议：{move}",
   bidIt: "叫 {call}",
   playIt: "打出 {card}",
-  explain: "用 Gemini 详细讲解",
-  explaining: "Gemini 正在思考…",
-  addKey: "添加 Gemini 密钥，获得更详细的讲解",
+  explain: "用 {provider} 详细讲解",
+  explaining: "{provider} 正在思考…",
+  addKey: "添加 AI 密钥，获得更详细的讲解",
   hideAdvice: "收起",
   coach: "教练",
   coachEyebrow: "教练",
-  coachTitle: "Gemini 讲解",
-  coachLede: "“建议”不需要密钥：白泽自己的引擎选出叫品或出牌，并说明理由。填入你自己的 Google Gemini API 密钥后，“详细讲解”会用平实的话把道理讲清楚。",
-  keyLabel: "你的 Gemini API 密钥",
-  keyHelp: "在 Google AI Studio 免费申请一个密钥。",
+  coachTitle: "AI 模型讲解",
+  coachLede: "“建议”不需要密钥：白泽自己的引擎选出叫品或出牌，并说明理由。填入你自己的 AI 服务商 API 密钥后，“详细讲解”会用平实的话把道理讲清楚。",
+  keyLabel: "你的 {provider} API 密钥",
+  keyHelp: "到 {provider} 申请密钥。",
   modelLabel: "模型",
   saveKey: "保存",
-  checkKey: "检查密钥",
+  checkKey: "检查密钥并载入模型",
   removeKey: "删除密钥",
   keySaved: "已保存在这个浏览器里。",
   keyRemoved: "已从这个浏览器删除密钥。",
   keyChecking: "正在检查…",
-  keyWorks: "密钥可以使用 {model}。",
+  keyWorks: "密钥可用：列出 {count} 个模型。",
   keyMissing: "请先粘贴密钥。",
-  keyFailed: "Gemini 返回：{error}",
+  keyFailed: "AI 服务商返回：{error}",
   privacyTitle: "会发送什么",
-  privacyKey: "密钥只保存在这个浏览器里，只在每次“详细讲解”时发送给 Google。用这个浏览器的人都能用到它，所以在公用电脑上请删除。费用和限额记在你的密钥上，与白泽无关。",
+  privacyKey: "密钥只保存在这个浏览器里。每次“详细讲解”时，它会发送给 AI 服务商；如果设置了上面的中转，就经由中转发送。中转只转发请求，不保存任何内容。用这个浏览器的人都能用到这个密钥，所以在公用电脑上请删除。费用和限额记在你的密钥上，与白泽无关。",
   privacyCards: "每次请求只包含你在牌桌上能看到的：你的牌、摊开后的明手、叫牌过程和已经打出的牌。从不发送看不到的牌。",
+  providerLabel: "服务商",
+  baseUrlLabel: "接口地址（兼容 OpenAI，例如 https://host/v1）",
+  relayLabel: "中转",
+  relayHelp: "请求经由这个中转发送，在服务商被屏蔽的地方（例如中国大陆）也能使用。留空则直接连接服务商。",
+  modelMissing: "请选择模型：检查密钥即可载入列表。",
 };
 
 const DICT: Record<Lang, Copy> = { en: EN, zh: ZH };

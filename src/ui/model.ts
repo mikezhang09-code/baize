@@ -1,5 +1,5 @@
 import type { AuctionState, Card, DealScore, PlayState, RubberState, Seat, Side } from "../engine/types";
-import { loadGemini, type Advice, type Explanation, type GeminiSettings } from "./coach";
+import { loadAiSettings, type Advice, type AiSettings, type Explanation } from "./coach";
 import type { Lang } from "./i18n";
 
 export type Phase = "intro" | "shuffle" | "bid" | "play" | "resolve" | "result" | "done";
@@ -46,11 +46,13 @@ export interface Model {
   advice: Advice | null;
   /** The suggestion is being worked out. */
   coachBusy: boolean;
-  /** Gemini's longer explanation of the suggestion. */
+  /** The AI provider's longer explanation of the suggestion. */
   explanation: Explanation | null;
-  /** The coach settings sheet, where the player keeps their own Gemini key. */
+  /** The coach settings sheet, where the player keeps their own AI key. */
   coachSettings: boolean;
-  gemini: GeminiSettings;
+  ai: AiSettings;
+  /** Models the provider listed when the key was last checked. */
+  aiModels: string[];
   /** Result of the last key check or save, shown on the settings sheet. */
   keyStatus: { tone: "ok" | "error" | "busy"; text: string } | null;
 }
@@ -103,7 +105,8 @@ export function freshModel(): Model {
     coachBusy: false,
     explanation: null,
     coachSettings: false,
-    gemini: loadGemini(),
+    ai: loadAiSettings(),
+    aiModels: [],
     keyStatus: null,
   };
 }

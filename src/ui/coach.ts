@@ -23,35 +23,114 @@ export interface Explanation {
   text: string;
 }
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const KEY_ITEM = "baize-gemini-key";
-const MODEL_ITEM = "baize-gemini-model";
+/**
+ * AI providers for Explain, set up the way the economy-research-hub project does it:
+ * each player brings their own key, kept in their browser, and calls go through a
+ * relay that only passes them on (its Cloudflare Worker at /proxy/<service>), so they
+ * also work where the providers are blocked. With no relay set, calls go direct.
+ */
+export type ProviderId = "gemini" | "deepseek" | "openai" | "anthropic" | "openrouter" | "custom";
 
-export interface GeminiSettings {
-  key: string;
-  model: string;
+export interface Provider {
+  id: ProviderId;
+  label: string;
+  /** The API style: Gemini's own, Anthropic's Messages, or OpenAI-compatible chat completions. */
+  kind: "gemini" | "anthropic" | "openai";
+  /** The relay's route name, as in /proxy/<service>. */
+  service: string;
+  /** The provider's own host, for direct calls. */
+  host: string;
+  /** The API's path prefix on that host. */
+  prefix: string;
+  keyUrl: string;
+  /** Used until the player picks a model; empty when the player must pick one. */
+  defaultModel: string;
 }
 
-export function loadGemini(): GeminiSettings {
+export const PROVIDERS: Provider[] = [
+  { id: "gemini", label: "Google Gemini", kind: "gemini", service: "gemini", host: "https://generativelanguage.googleapis.com", prefix: "/v1beta", keyUrl: "https://aistudio.google.com/apikey", defaultModel: "gemini-3.8-flash" },
+  { id: "deepseek", label: "DeepSeek", kind: "openai", service: "deepseek", host: "https://api.deepseek.com", prefix: "/v1", keyUrl: "https://platform.deepseek.com/api_keys", defaultModel: "deepseek-chat" },
+  { id: "anthropic", label: "Anthropic Claude", kind: "anthropic", service: "anthropic", host: "https://api.anthropic.com", prefix: "/v1", keyUrl: "https://console.anthropic.com/settings/keys", defaultModel: "claude-haiku-5-5" },
+  { id: "openai", label: "OpenAI", kind: "openai", service: "openai", host: "https://api.openai.com", prefix: "/v1", keyUrl: "https://platform.openai.com/api-keys", defaultModel: "" },
+  { id: "openrouter", label: "OpenRouter", kind: "openai", service: "openrouter", host: "https://openrouter.ai", prefix: "/api/v1", keyUrl: "https://openrouter.ai/keys", defaultModel: "" },
+  { id: "custom", label: "Custom (OpenAI-compatible)", kind: "openai", service: "", host: "", prefix: "", keyUrl: "", defaultModel: "" },
+];
+
+export function providerOf(id: ProviderId): Provider {
+  return PROVIDERS.find((provider) => provider.id === id) ?? PROVIDERS[0]!;
+}
+
+/** The economy-research-hub relay: a Cloudflare Worker that forwards /proxy/<service> calls and keeps nothing. */
+export const DEFAULT_RELAY = "https://economy.companyresearch.org";
+
+export interface AiSettings {
+  provider: ProviderId;
+  /** One key per provider, so switching back and forth keeps each. */
+  keys: Partial<Record<ProviderId, string>>;
+  /** The model picked for each provider; the provider's default when missing. */
+  models: Partial<Record<ProviderId, string>>;
+  /** Base URL of a custom OpenAI-compatible endpoint, such as https://host/v1. */
+  baseUrl: string;
+  /** Relay origin, or empty to call providers directly. */
+  relay: string;
+}
+
+const SETTINGS_ITEM = "baize-ai-settings";
+
+export function defaultAiSettings(): AiSettings {
+  return { provider: "gemini", keys: {}, models: {}, baseUrl: "", relay: DEFAULT_RELAY };
+}
+
+export function loadAiSettings(): AiSettings {
+  const settings = defaultAiSettings();
   try {
-    return {
-      key: localStorage.getItem(KEY_ITEM) ?? "",
-      model: localStorage.getItem(MODEL_ITEM) || DEFAULT_GEMINI_MODEL,
-    };
+    const saved = localStorage.getItem(SETTINGS_ITEM);
+    if (saved) {
+      const parsed = JSON.parse(saved) as Partial<AiSettings>;
+      return {
+        ...settings,
+        ...parsed,
+        provider: PROVIDERS.some((provider) => provider.id === parsed.provider) ? parsed.provider! : "gemini",
+        keys: { ...parsed.keys },
+        models: { ...parsed.models },
+        relay: typeof parsed.relay === "string" ? parsed.relay : DEFAULT_RELAY,
+      };
+    }
+    // The first version kept only a Gemini key and model.
+    const key = localStorage.getItem("baize-gemini-key");
+    const model = localStorage.getItem("baize-gemini-model");
+    if (key) settings.keys.gemini = key;
+    if (model) settings.models.gemini = model;
   } catch {
-    return { key: "", model: DEFAULT_GEMINI_MODEL };
+    /* private mode or a damaged entry: start fresh */
+  }
+  return settings;
+}
+
+export function saveAiSettings(settings: AiSettings): void {
+  try {
+    localStorage.setItem(SETTINGS_ITEM, JSON.stringify(settings));
+    localStorage.removeItem("baize-gemini-key");
+    localStorage.removeItem("baize-gemini-model");
+  } catch {
+    /* private mode: the settings last until the page closes */
   }
 }
 
-export function saveGemini(settings: GeminiSettings): void {
-  try {
-    if (settings.key) localStorage.setItem(KEY_ITEM, settings.key);
-    else localStorage.removeItem(KEY_ITEM);
-    if (settings.model && settings.model !== DEFAULT_GEMINI_MODEL) localStorage.setItem(MODEL_ITEM, settings.model);
-    else localStorage.removeItem(MODEL_ITEM);
-  } catch {
-    /* private mode: the key lasts until the page closes */
-  }
+export function keyOf(settings: AiSettings): string {
+  return settings.keys[settings.provider] ?? "";
+}
+
+export function modelOf(settings: AiSettings): string {
+  return settings.models[settings.provider] || providerOf(settings.provider).defaultModel;
+}
+
+/** Where the provider's API lives: through the relay, directly, or at a custom URL. */
+export function apiBase(settings: AiSettings): string {
+  const provider = providerOf(settings.provider);
+  if (provider.id === "custom") return settings.baseUrl.trim().replace(/\/+$/, "");
+  const relay = settings.relay.trim().replace(/\/+$/, "");
+  return relay ? `${relay}/proxy/${provider.service}${provider.prefix}` : `${provider.host}${provider.prefix}`;
 }
 
 /** A short key for the decision in front of the player, so stale advice is never shown. */
@@ -324,53 +403,101 @@ export function playPrompt(lang: Lang, view: PlayerView, auction: AuctionState |
   return lines.filter((line) => line !== "").join("\n");
 }
 
-export class GeminiError extends Error {}
+export class AiError extends Error {}
 
-const API = "https://generativelanguage.googleapis.com/v1beta/models";
-
-interface GeminiReply {
-  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } ; finishReason?: string }[];
+interface Reply {
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
   promptFeedback?: { blockReason?: string };
-  error?: { message?: string };
+  choices?: { message?: { content?: string } }[];
+  content?: { type?: string; text?: string }[];
+  data?: { id?: string }[];
+  models?: { name?: string; supportedGenerationMethods?: string[] }[];
+  error?: { message?: string } | string;
 }
 
-/** Ask Gemini, from the browser, with the player's own key. */
-export async function askGemini(settings: GeminiSettings, prompt: string, signal?: AbortSignal): Promise<string> {
-  const send = async (thinking: boolean): Promise<Response> =>
-    fetch(`${API}/${encodeURIComponent(settings.model)}:generateContent`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": settings.key },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        ...(thinking ? { generationConfig: { thinkingConfig: { thinkingLevel: "low" } } } : {}),
-      }),
-      signal,
-    });
-  let response = await send(true);
-  let reply = (await response.json().catch(() => ({}))) as GeminiReply;
-  // An older model without thinking levels: ask again without them.
-  if (response.status === 400 && /thinking/i.test(reply.error?.message ?? "")) {
-    response = await send(false);
-    reply = (await response.json().catch(() => ({}))) as GeminiReply;
+function errorText(reply: Reply, status: number): string {
+  if (typeof reply.error === "string") return reply.error;
+  return reply.error?.message ?? `HTTP ${status}`;
+}
+
+async function readReply(response: Response): Promise<Reply> {
+  const text = await response.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text) as Reply;
+  } catch {
+    // A relay or gateway error page rather than the provider's JSON.
+    return { error: text.length > 160 ? `${text.slice(0, 160)}…` : text };
   }
-  if (!response.ok) throw new GeminiError(reply.error?.message ?? `HTTP ${response.status}`);
-  if (reply.promptFeedback?.blockReason) throw new GeminiError(`Blocked: ${reply.promptFeedback.blockReason}`);
-  const parts = reply.candidates?.[0]?.content?.parts ?? [];
-  const text = parts
-    .filter((part) => !part.thought)
-    .map((part) => part.text ?? "")
-    .join("")
-    .trim();
-  if (!text) throw new GeminiError("Empty reply");
-  return text;
 }
 
-/** Check that a key works with the model, without spending tokens. */
-export async function checkGemini(settings: GeminiSettings): Promise<void> {
-  const response = await fetch(`${API}/${encodeURIComponent(settings.model)}`, {
-    headers: { "x-goog-api-key": settings.key },
-  });
-  if (response.ok) return;
-  const reply = (await response.json().catch(() => ({}))) as GeminiReply;
-  throw new GeminiError(reply.error?.message ?? `HTTP ${response.status}`);
+function headersFor(settings: AiSettings): Record<string, string> {
+  const key = keyOf(settings);
+  const kind = providerOf(settings.provider).kind;
+  if (kind === "gemini") return { "x-goog-api-key": key };
+  if (kind === "anthropic") {
+    return { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" };
+  }
+  return key ? { authorization: `Bearer ${key}` } : {};
+}
+
+/** Ask the chosen provider, with the player's own key, and return the answer's text. */
+export async function askAi(settings: AiSettings, prompt: string, signal?: AbortSignal): Promise<string> {
+  const provider = providerOf(settings.provider);
+  const base = apiBase(settings);
+  const model = modelOf(settings);
+  if (!base) throw new AiError("No base URL");
+  if (!model) throw new AiError("Choose a model first");
+  const headers = { "content-type": "application/json", ...headersFor(settings) };
+  const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal });
+
+  if (provider.kind === "gemini") {
+    const url = `${base}/models/${encodeURIComponent(model.replace(/^models\//, ""))}:generateContent`;
+    const contents = [{ role: "user", parts: [{ text: prompt }] }];
+    let response = await post(url, { contents, generationConfig: { thinkingConfig: { thinkingLevel: "low" } } });
+    let reply = await readReply(response);
+    // An older model without thinking levels: ask again without them.
+    if (response.status === 400 && /thinking/i.test(errorText(reply, 400))) {
+      response = await post(url, { contents });
+      reply = await readReply(response);
+    }
+    if (!response.ok) throw new AiError(errorText(reply, response.status));
+    if (reply.promptFeedback?.blockReason) throw new AiError(`Blocked: ${reply.promptFeedback.blockReason}`);
+    const parts = reply.candidates?.[0]?.content?.parts ?? [];
+    return answer(parts.filter((part) => !part.thought).map((part) => part.text ?? "").join(""));
+  }
+  if (provider.kind === "anthropic") {
+    const response = await post(`${base}/messages`, { model, max_tokens: 1024, messages: [{ role: "user", content: prompt }] });
+    const reply = await readReply(response);
+    if (!response.ok) throw new AiError(errorText(reply, response.status));
+    return answer((reply.content ?? []).filter((block) => block.type === "text").map((block) => block.text ?? "").join(""));
+  }
+  const response = await post(`${base}/chat/completions`, { model, messages: [{ role: "user", content: prompt }] });
+  const reply = await readReply(response);
+  if (!response.ok) throw new AiError(errorText(reply, response.status));
+  return answer(reply.choices?.[0]?.message?.content ?? "");
+}
+
+function answer(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) throw new AiError("Empty reply");
+  return trimmed;
+}
+
+/** Check the key by listing the provider's models, which spends no tokens. Returns the model ids. */
+export async function listModels(settings: AiSettings): Promise<string[]> {
+  const provider = providerOf(settings.provider);
+  const base = apiBase(settings);
+  if (!base) throw new AiError("No base URL");
+  const url = provider.kind === "gemini" ? `${base}/models?pageSize=200` : `${base}/models`;
+  const response = await fetch(url, { headers: headersFor(settings) });
+  const reply = await readReply(response);
+  if (!response.ok) throw new AiError(errorText(reply, response.status));
+  if (provider.kind === "gemini") {
+    return (reply.models ?? [])
+      .filter((entry) => entry.supportedGenerationMethods?.includes("generateContent"))
+      .map((entry) => (entry.name ?? "").replace(/^models\//, ""))
+      .filter((id) => id.startsWith("gemini"));
+  }
+  return (reply.data ?? []).map((entry) => entry.id ?? "").filter(Boolean);
 }

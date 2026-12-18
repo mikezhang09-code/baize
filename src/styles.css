@@ -788,7 +788,7 @@ button.primary { background: var(--gold); color: var(--ink); font-weight: 620; }
   color: var(--ink);
 }
 .coach-actions button.primary { background: var(--gold); }
-.coach-gemini {
+.coach-ai {
   max-height: 38vh;
   overflow: auto;
   margin-top: 8px;
@@ -796,8 +796,8 @@ button.primary { background: var(--gold); color: var(--ink); font-weight: 620; }
   border-radius: 10px;
   background: rgba(28, 23, 18, 0.06);
 }
-.coach-gemini p { margin: 0 0 6px; }
-.coach-gemini p:last-child { margin-bottom: 0; }
+.coach-ai p { margin: 0 0 6px; }
+.coach-ai p:last-child { margin-bottom: 0; }
 .coach-wait { margin: 8px 0 0; color: #5c4630; font-style: italic; }
 .coach-error, .key-status.error { color: var(--double); }
 .key-status.ok { color: var(--pass); }
@@ -817,3 +817,13 @@ button.primary { background: var(--gold); color: var(--ink); font-weight: 620; }
 .coach-sheet .field-help a { color: var(--redouble); }
 .coach-sheet .sheet-actions { margin-top: 16px; }
 .coach-sheet h3 { margin: 18px 0 4px; font-size: 20px; }
+.coach-sheet .field-label { margin: 14px 0 6px; font-weight: 600; }
+.provider-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.provider-pick button {
+  border: 1px solid rgba(28, 23, 18, 0.2);
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--ink);
+}
+.provider-pick button.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }

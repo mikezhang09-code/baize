@@ -4,7 +4,7 @@ import { legalPlays as legalCards } from "../engine/play";
 import { totals } from "../engine/rubber";
 import type { Call, Card, Seat, Strain, Suit } from "../engine/types";
 import { SEATS } from "../engine/types";
-import { adviceTitle, callLines, decisionStamp, DEFAULT_GEMINI_MODEL, playLines, type Advice } from "./coach";
+import { adviceTitle, callLines, decisionStamp, keyOf, modelOf, playLines, providerOf, PROVIDERS, type Advice } from "./coach";
 import { agreementOverlay, rulesOverlay } from "./guides";
 import { copy, fill, type Lang } from "./i18n";
 import type { Model } from "./model";
@@ -358,7 +358,7 @@ function suggestedCall(model: Model): string | null {
   return call.type === "bid" ? `${call.level}${call.strain}` : call.type;
 }
 
-/** Explanation text from Gemini: escaped, with paragraphs, simple bullets and **bold** kept. */
+/** Explanation text from the AI model: escaped, with paragraphs, simple bullets and **bold** kept. */
 function explanationHtml(text: string): string {
   const inline = (line: string) => esc(line).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   const blocks: string[] = [];
@@ -403,25 +403,28 @@ function coachPanel(model: Model, where: "dock" | "rail"): string {
       ? `<button type="button" class="primary" data-action="bid-suggested">${esc(fill(text.bidIt, { call: describeCall(advice.advice.call) }))}</button>`
       : "";
   const explanation = model.explanation && model.explanation.stamp === advice.stamp ? model.explanation : null;
-  let gemini = "";
-  if (explanation?.state === "loading") gemini = `<p class="coach-wait">${esc(text.explaining)}</p>`;
-  else if (explanation?.state === "done") gemini = `<div class="coach-gemini">${explanationHtml(explanation.text)}</div>`;
-  else if (explanation?.state === "error") gemini = `<p class="coach-error">${esc(fill(text.keyFailed, { error: explanation.text }))}</p>`;
+  const provider = providerOf(model.ai.provider).label;
+  let ai = "";
+  if (explanation?.state === "loading") ai = `<p class="coach-wait">${esc(fill(text.explaining, { provider }))}</p>`;
+  else if (explanation?.state === "done") ai = `<div class="coach-ai">${explanationHtml(explanation.text)}</div>`;
+  else if (explanation?.state === "error") ai = `<p class="coach-error">${esc(fill(text.keyFailed, { error: explanation.text }))}</p>`;
   const explainButton = !explanation || explanation.state === "error"
-    ? model.gemini.key
-      ? `<button type="button" data-action="explain">${esc(text.explain)}</button>`
+    ? keyOf(model.ai)
+      ? `<button type="button" data-action="explain">${esc(fill(text.explain, { provider }))}</button>`
       : `<button type="button" data-action="open-coach">${esc(text.addKey)}</button>`
     : "";
   return `<section class="coach-panel in-${where}"${where === "dock" ? ` aria-live="polite"` : ""}>
     <header><strong>${esc(fill(text.suggestTitle, { move: title }))}</strong><button type="button" class="coach-hide" data-action="hide-advice">${esc(text.hideAdvice)}</button></header>
     <ul>${lines.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>
-    ${gemini}
+    ${ai}
     <div class="coach-actions">${act}${explainButton}</div>
   </section>`;
 }
 
 export function coachOverlay(model: Model): string {
   const text = copy(model.lang);
+  const ai = model.ai;
+  const provider = providerOf(ai.provider);
   const status = model.keyStatus
     ? `<p class="key-status ${model.keyStatus.tone}" role="status">${esc(model.keyStatus.text)}</p>`
     : "";
@@ -429,17 +432,37 @@ export function coachOverlay(model: Model): string {
     <p class="eyebrow">${esc(text.coachEyebrow)}</p>
     <h2>${esc(text.coachTitle)}</h2>
     <p>${esc(text.coachLede)}</p>
-    <label class="field">${esc(text.keyLabel)}
-      <input id="gemini-key" type="password" autocomplete="off" spellcheck="false" value="${esc(model.gemini.key)}" placeholder="AIza…" />
+    <p class="field-label">${esc(text.providerLabel)}</p>
+    <div class="provider-pick" role="radiogroup" aria-label="${esc(text.providerLabel)}">
+      ${PROVIDERS.map((entry) => `<button type="button" role="radio" aria-checked="${entry.id === ai.provider}" class="${entry.id === ai.provider ? "on" : ""}" data-action="ai-provider" data-provider="${entry.id}">${esc(entry.label)}</button>`).join("")}
+    </div>
+    ${
+      provider.id === "custom"
+        ? `<label class="field">${esc(text.baseUrlLabel)}
+      <input id="ai-base" type="url" autocomplete="off" spellcheck="false" value="${esc(ai.baseUrl)}" placeholder="https://…/v1" />
+    </label>`
+        : ""
+    }
+    <label class="field">${esc(fill(text.keyLabel, { provider: provider.label }))}
+      <input id="ai-key" type="password" autocomplete="off" spellcheck="false" value="${esc(keyOf(ai))}" />
     </label>
-    <p class="field-help"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">${esc(text.keyHelp)}</a></p>
+    ${provider.keyUrl ? `<p class="field-help"><a href="${provider.keyUrl}" target="_blank" rel="noopener noreferrer">${esc(fill(text.keyHelp, { provider: provider.label }))}</a></p>` : ""}
     <label class="field">${esc(text.modelLabel)}
-      <input id="gemini-model" autocomplete="off" spellcheck="false" value="${esc(model.gemini.model)}" placeholder="${DEFAULT_GEMINI_MODEL}" />
+      <input id="ai-model" list="ai-models" autocomplete="off" spellcheck="false" value="${esc(modelOf(ai))}" placeholder="${esc(provider.defaultModel)}" />
+      <datalist id="ai-models">${model.aiModels.map((id) => `<option value="${esc(id)}"></option>`).join("")}</datalist>
     </label>
+    ${
+      provider.id === "custom"
+        ? ""
+        : `<label class="field">${esc(text.relayLabel)}
+      <input id="ai-relay" type="url" autocomplete="off" spellcheck="false" value="${esc(ai.relay)}" placeholder="https://…" />
+    </label>
+    <p class="field-help">${esc(text.relayHelp)}</p>`
+    }
     <div class="sheet-actions">
       <button type="button" class="primary" data-action="coach-save">${esc(text.saveKey)}</button>
       <button type="button" data-action="coach-check">${esc(text.checkKey)}</button>
-      ${model.gemini.key ? `<button type="button" data-action="coach-remove">${esc(text.removeKey)}</button>` : ""}
+      ${keyOf(ai) ? `<button type="button" data-action="coach-remove">${esc(text.removeKey)}</button>` : ""}
       <button type="button" data-action="close-coach">${esc(model.phase === "intro" ? text.close : text.backToTable)}</button>
     </div>
     ${status}

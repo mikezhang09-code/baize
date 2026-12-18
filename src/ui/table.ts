@@ -16,7 +16,7 @@ import { copy, fill, otherLang } from "./i18n";
 import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
-import { askGemini, callPrompt, checkGemini, decisionStamp, DEFAULT_GEMINI_MODEL, GeminiError, playPrompt, saveGemini } from "./coach";
+import { AiError, askAi, callPrompt, decisionStamp, keyOf, listModels, playPrompt, providerOf, saveAiSettings, type ProviderId } from "./coach";
 
 /**
  * Robots play the last ten tricks by sampled double-dummy analysis, keeping the
@@ -216,6 +216,9 @@ function onClick(event: Event): void {
     return;
   }
   if (action === "close-coach") {
+    // Leaving the sheet keeps what was typed, as Save would.
+    readCoachInputs();
+    saveAiSettings(model.ai);
     closeReading();
     return;
   }
@@ -223,13 +226,25 @@ function onClick(event: Event): void {
     saveCoachSettings();
     return;
   }
+  if (action === "ai-provider" && target.dataset.provider) {
+    readCoachInputs();
+    model.ai = { ...model.ai, provider: target.dataset.provider as ProviderId };
+    model.aiModels = [];
+    model.keyStatus = null;
+    paint();
+    return;
+  }
   if (action === "coach-check") {
     void checkCoachKey();
     return;
   }
   if (action === "coach-remove") {
-    model.gemini = { key: "", model: model.gemini.model };
-    saveGemini(model.gemini);
+    readCoachInputs();
+    const keys = { ...model.ai.keys };
+    delete keys[model.ai.provider];
+    model.ai = { ...model.ai, keys };
+    model.aiModels = [];
+    saveAiSettings(model.ai);
     model.keyStatus = { tone: "ok", text: copy(model.lang).keyRemoved };
     paint();
     return;
@@ -695,11 +710,11 @@ function suggest(): void {
   }, 30);
 }
 
-/** Ask Gemini, with the player's own key, to explain the suggestion in words. */
+/** Ask the player's AI provider, with their own key, to explain the suggestion in words. */
 async function explain(): Promise<void> {
   const advice = liveAdvice(model);
   if (!advice || !model.auction) return;
-  if (!model.gemini.key) {
+  if (!keyOf(model.ai) && model.ai.provider !== "custom") {
     model.coachSettings = true;
     paint();
     return;
@@ -717,45 +732,69 @@ async function explain(): Promise<void> {
   paint();
   let result: { state: "done" | "error"; text: string };
   try {
-    result = { state: "done", text: await askGemini(model.gemini, prompt) };
+    result = { state: "done", text: await askAi(model.ai, prompt) };
   } catch (error) {
-    result = { state: "error", text: error instanceof GeminiError ? error.message : String(error) };
+    result = { state: "error", text: error instanceof AiError ? error.message : String(error) };
   }
-  // The player may have moved on while Gemini was thinking.
+  if (result.state === "error" && result.text === "Choose a model first") result.text = copy(model.lang).modelMissing;
+  // The player may have moved on while the model was thinking.
   if (model.explanation?.stamp !== stamp || liveAdvice(model)?.stamp !== stamp) return;
   model.explanation = { stamp, ...result };
   paint();
 }
 
 function readCoachInputs(): void {
-  const key = root?.querySelector<HTMLInputElement>("#gemini-key")?.value.trim() ?? model.gemini.key;
-  const name = root?.querySelector<HTMLInputElement>("#gemini-model")?.value.trim() || DEFAULT_GEMINI_MODEL;
-  model.gemini = { key, model: name };
+  if (!model.coachSettings || !root) return;
+  const value = (id: string) => root!.querySelector<HTMLInputElement>(`#${id}`)?.value.trim();
+  const provider = model.ai.provider;
+  const key = value("ai-key");
+  const chosen = value("ai-model");
+  const base = value("ai-base");
+  const relay = value("ai-relay");
+  const keys = { ...model.ai.keys };
+  if (key !== undefined) {
+    if (key) keys[provider] = key;
+    else delete keys[provider];
+  }
+  const models = { ...model.ai.models };
+  if (chosen !== undefined) {
+    // The provider's default is kept implicit, so a later default change reaches the player.
+    if (chosen && chosen !== providerOf(provider).defaultModel) models[provider] = chosen;
+    else delete models[provider];
+  }
+  model.ai = {
+    ...model.ai,
+    keys,
+    models,
+    baseUrl: base ?? model.ai.baseUrl,
+    relay: relay ?? model.ai.relay,
+  };
 }
 
 function saveCoachSettings(): void {
   readCoachInputs();
-  saveGemini(model.gemini);
+  saveAiSettings(model.ai);
   const text = copy(model.lang);
-  model.keyStatus = { tone: "ok", text: model.gemini.key ? text.keySaved : text.keyRemoved };
+  model.keyStatus = { tone: "ok", text: keyOf(model.ai) ? text.keySaved : text.keyRemoved };
   paint();
 }
 
 async function checkCoachKey(): Promise<void> {
   readCoachInputs();
   const text = copy(model.lang);
-  if (!model.gemini.key) {
+  if (!keyOf(model.ai) && model.ai.provider !== "custom") {
     model.keyStatus = { tone: "error", text: text.keyMissing };
     paint();
     return;
   }
   model.keyStatus = { tone: "busy", text: text.keyChecking };
   paint();
-  const settings = model.gemini;
+  const settings = model.ai;
   try {
-    await checkGemini(settings);
-    saveGemini(settings);
-    model.keyStatus = { tone: "ok", text: `${fill(text.keyWorks, { model: settings.model })} ${text.keySaved}` };
+    const models = await listModels(settings);
+    saveAiSettings(settings);
+    if (model.ai === settings) model.aiModels = models;
+    model.keyStatus = { tone: "ok", text: `${fill(text.keyWorks, { count: models.length })} ${text.keySaved}` };
   } catch (error) {
     model.keyStatus = { tone: "error", text: fill(text.keyFailed, { error: error instanceof Error ? error.message : String(error) }) };
   }

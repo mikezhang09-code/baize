@@ -131,7 +131,8 @@ function modelForPlay(turnAfterWest: boolean): Model {
     coachBusy: false,
     explanation: null,
     coachSettings: false,
-    gemini: { key: "", model: "gemini-3.8-flash" },
+    ai: { provider: "gemini", keys: {}, models: {}, baseUrl: "", relay: "" },
+    aiModels: [],
     keyStatus: null,
   };
 }
