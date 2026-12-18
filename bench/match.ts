@@ -100,7 +100,7 @@ function switches<T extends Record<string, boolean>>(text: string, known: T, kin
 /**
  * A team by name, as parts joined by "/":
  * - "baseline" (or "rules"): cards chosen by the rules alone;
- * - "sampler", optionally "sampler:tricks=9,worlds=12,nodes=900000,candidates=300,reads=60,ms=350",
+ * - "sampler", optionally "sampler:tricks=10,worlds=12,nodes=6000000,candidates=300,reads=60,ms=350",
  *   for the endgame player (candidates=0 ignores the bidding and the play; reads=0 the play);
  * - "play:smartDiscard=false,..." to switch card-play rules;
  * - "bid:balancing=false,..." to switch bidding rules.

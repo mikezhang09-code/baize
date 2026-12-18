@@ -6,9 +6,10 @@ import { SEATS, SUITS, type Card, type Seat, type Suit, type TrickCard } from ".
  *
  * Alpha-beta search over cards held as one 13-bit mask per seat and suit
  * (bit r-2 for rank r). Touching cards in one hand are searched once, and
- * positions at the start of a trick are cached with their bounds. A node
- * budget keeps the browser responsive: past it the solver gives up and
- * returns null so the caller can fall back to its rules.
+ * positions at the start of a trick are cached with their bounds in a typed-array
+ * hash table. Each card at the root is valued by zero-window searches. A node
+ * budget and a deadline keep the browser responsive: past either the solver
+ * gives up and returns null so the caller can fall back to its rules.
  */
 
 export interface SolverPosition {
@@ -28,14 +29,121 @@ interface BestMove {
   rank: number;
 }
 
-/** Bounds on North-South's tricks from a position, and the leader's best card found. */
-interface Entry {
-  lo: number;
-  hi: number;
-  move: BestMove | null;
+const SUIT_INDEX: Record<Suit, number> = { C: 0, D: 1, H: 2, S: 3 };
+
+/**
+ * Bounds on North-South's tricks for positions at the start of a trick, with the
+ * leader's best card found, in an open-addressed hash table of typed arrays. One
+ * table serves every solve: starting a new one bumps a generation number instead
+ * of clearing or allocating, and the table doubles when it fills.
+ */
+class PositionTable {
+  private bits = 0;
+  private mask = 0;
+  private keys = new Int32Array(0);
+  private stamp = new Int32Array(0);
+  readonly lo: Int8Array = new Int8Array(0);
+  readonly hi: Int8Array = new Int8Array(0);
+  readonly moveSuit: Int8Array = new Int8Array(0);
+  readonly moveRank: Int8Array = new Int8Array(0);
+  private generation = 1;
+  private used = 0;
+  /** The solver whose positions the table holds; another solver's trumps may differ. */
+  owner: object | null = null;
+
+  constructor() {
+    this.allocate(16);
+  }
+
+  private allocate(bits: number): void {
+    const size = 1 << bits;
+    this.bits = bits;
+    this.mask = size - 1;
+    this.keys = new Int32Array(size * 5);
+    this.stamp = new Int32Array(size);
+    (this as { lo: Int8Array }).lo = new Int8Array(size);
+    (this as { hi: Int8Array }).hi = new Int8Array(size);
+    (this as { moveSuit: Int8Array }).moveSuit = new Int8Array(size);
+    (this as { moveRank: Int8Array }).moveRank = new Int8Array(size);
+    this.used = 0;
+  }
+
+  clear(owner: object): void {
+    this.owner = owner;
+    this.used = 0;
+    this.generation += 1;
+    if (this.generation > 0x7ffffff0) {
+      this.stamp.fill(0);
+      this.generation = 1;
+    }
+  }
+
+  private slot(c0: number, c1: number, c2: number, c3: number, turn: number): number {
+    let h = Math.imul(c0, 0x9e3779b1);
+    h = Math.imul(h ^ c1, 0x85ebca77);
+    h = Math.imul(h ^ c2, 0xc2b2ae3d);
+    h = Math.imul(h ^ c3, 0x27d4eb2f) ^ turn;
+    let at = (h ^ (h >>> this.bits)) & this.mask;
+    for (;;) {
+      if (this.stamp[at] !== this.generation) return at;
+      const k = at * 5;
+      const keys = this.keys;
+      if (keys[k] === c0 && keys[k + 1] === c1 && keys[k + 2] === c2 && keys[k + 3] === c3 && keys[k + 4] === turn) return at;
+      at = (at + 1) & this.mask;
+    }
+  }
+
+  /** The entry for a position, or -1 if there is none. */
+  find(c0: number, c1: number, c2: number, c3: number, turn: number): number {
+    const at = this.slot(c0, c1, c2, c3, turn);
+    return this.stamp[at] === this.generation ? at : -1;
+  }
+
+  /** Tighten a position's bounds, and remember the leader's best card if one is given. */
+  put(c0: number, c1: number, c2: number, c3: number, turn: number, lo: number, hi: number, suit: number, rank: number): void {
+    if (this.used * 2 > this.mask) this.grow();
+    const at = this.slot(c0, c1, c2, c3, turn);
+    if (this.stamp[at] !== this.generation) {
+      this.stamp[at] = this.generation;
+      const k = at * 5;
+      this.keys[k] = c0;
+      this.keys[k + 1] = c1;
+      this.keys[k + 2] = c2;
+      this.keys[k + 3] = c3;
+      this.keys[k + 4] = turn;
+      this.lo[at] = 0;
+      this.hi[at] = 13;
+      this.moveSuit[at] = -1;
+      this.used += 1;
+    }
+    if (lo > this.lo[at]!) this.lo[at] = lo;
+    if (hi < this.hi[at]!) this.hi[at] = hi;
+    if (suit >= 0) {
+      this.moveSuit[at] = suit;
+      this.moveRank[at] = rank;
+    }
+  }
+
+  private grow(): void {
+    const { keys, stamp, lo, hi, moveSuit, moveRank, generation } = this;
+    const size = stamp.length;
+    this.allocate(this.bits + 1);
+    for (let i = 0; i < size; i++) {
+      if (stamp[i] !== generation) continue;
+      const k = i * 5;
+      const at = this.slot(keys[k]!, keys[k + 1]!, keys[k + 2]!, keys[k + 3]!, keys[k + 4]!);
+      this.stamp[at] = generation;
+      this.keys.set(keys.subarray(k, k + 5), at * 5);
+      this.lo[at] = lo[i]!;
+      this.hi[at] = hi[i]!;
+      this.moveSuit[at] = moveSuit[i]!;
+      this.moveRank[at] = moveRank[i]!;
+      this.used += 1;
+    }
+  }
 }
 
-const SUIT_INDEX: Record<Suit, number> = { C: 0, D: 1, H: 2, S: 3 };
+const TABLE = new PositionTable();
 
 export class Solver {
   private readonly hands = new Int32Array(16);
@@ -45,12 +153,15 @@ export class Solver {
   private trickLen = 0;
   private turn = 0;
   private readonly trump: number;
-  private readonly table = new Map<string, Entry>();
+  /** Suit codes of the position being looked up, set by positionKey. */
+  private readonly code = [0, 0, 0, 0];
   /** Move buffers, thirteen slots for each card played below the root. */
   private readonly moveSuit = new Int8Array(53 * 13);
   private readonly moveRank = new Int8Array(53 * 13);
   private readonly moveScore = new Int16Array(53 * 13);
   private ply = 0;
+  /** Cards still held, across all four hands. */
+  private cardsLeft = 0;
   private nodes = 0;
   private budget = 0;
   private deadline = Infinity;
@@ -67,6 +178,7 @@ export class Solver {
       this.trickRank[i] = play.card.rank;
     });
     this.trickLen = position.currentTrick.length;
+    for (let i = 0; i < 16; i++) this.cardsLeft += popcount(this.hands[i]!);
   }
 
   /** Nodes searched so far, across every call on this solver. */
@@ -81,6 +193,7 @@ export class Solver {
   solve(maxNodes = 2_000_000, deadline = Infinity): number | null {
     this.budget = this.nodes + maxNodes;
     this.deadline = deadline;
+    if (TABLE.owner !== this) TABLE.clear(this);
     try {
       return this.search(-1, 14);
     } catch (error) {
@@ -96,11 +209,14 @@ export class Solver {
   solveEach(maxNodes = 2_000_000, deadline = Infinity): Map<string, number> | null {
     this.budget = this.nodes + maxNodes;
     this.deadline = deadline;
+    if (TABLE.owner !== this) TABLE.clear(this);
     const seat = this.turn;
     const out = new Map<string, number>();
     try {
+      let guess = -1;
       for (const group of this.moveGroups(seat)) {
-        const value = this.tryMove(seat, group.suit, group.rank, -1, 14);
+        const value = guess < 0 ? this.tryMove(seat, group.suit, group.rank, -1, 14) : this.zeroWindow(seat, group.suit, group.rank, guess);
+        guess = value;
         for (const rank of group.members) out.set(`${SUITS[group.suit]}${rank}`, value);
       }
     } catch (error) {
@@ -108,6 +224,25 @@ export class Solver {
       throw error;
     }
     return out;
+  }
+
+  /**
+   * The exact value of one card by a series of zero-width searches (MTD(f)),
+   * starting from a guess such as the value of the card tried before it. Each
+   * asks only "at least this many?", which cuts far more of the tree than a full
+   * window, and the table keeps the bounds learned between them.
+   */
+  private zeroWindow(seat: number, suit: number, rank: number, guess: number): number {
+    let lower = 0;
+    let upper = 13;
+    let value = guess;
+    while (lower < upper) {
+      const beta = value === lower ? value + 1 : value;
+      value = this.tryMove(seat, suit, rank, beta - 1, beta);
+      if (value < beta) upper = value;
+      else lower = value;
+    }
+    return lower;
   }
 
   private search(alpha: number, beta: number): number {
@@ -122,16 +257,16 @@ export class Solver {
    * directly, and use the leader's cashable winners as a bound before searching.
    */
   private searchTrickStart(alpha: number, beta: number): number {
-    let cards = 0;
-    for (let i = 0; i < 16; i++) cards += popcount(this.hands[i]!);
-    const left = cards >> 2;
+    const left = this.cardsLeft >> 2;
     if (left === 0) return 0;
     if (left === 1) return this.lastTrick();
 
-    const key = this.positionKey();
-    const entry = this.table.get(key);
-    let lo = entry?.lo ?? 0;
-    let hi = entry?.hi ?? left;
+    this.positionKey();
+    const [c0, c1, c2, c3] = this.code as [number, number, number, number];
+    const turn = this.turn;
+    const at = TABLE.find(c0, c1, c2, c3, turn);
+    let lo = at >= 0 ? TABLE.lo[at]! : 0;
+    let hi = at >= 0 ? Math.min(TABLE.hi[at]!, left) : left;
     if (lo === hi || lo >= beta) return lo;
     if (hi <= alpha) return hi;
 
@@ -141,7 +276,7 @@ export class Solver {
       if (sure > lo) lo = sure;
     } else if (left - sure < hi) hi = left - sure;
     if (lo >= beta || hi <= alpha) {
-      this.store(key, entry, lo, hi, null);
+      TABLE.put(c0, c1, c2, c3, turn, lo, hi, -1, 0);
       return lo >= beta ? lo : hi;
     }
 
@@ -149,24 +284,17 @@ export class Solver {
     const startBeta = beta;
     if (lo > alpha) alpha = lo;
     if (hi < beta) beta = hi;
-    const hint = entry?.move ?? null;
+    const hint = at >= 0 && TABLE.moveSuit[at]! >= 0 ? { suit: TABLE.moveSuit[at]!, rank: TABLE.moveRank[at]! } : null;
     const found = { move: null as BestMove | null };
     const best = this.searchMoves(alpha, beta, hint === null ? null : this.fromRelative(hint), found);
-    const move = found.move ? this.toRelative(found.move) : (entry?.move ?? null);
+    const move = found.move ? this.toRelative(found.move) : null;
+    const suit = move ? move.suit : -1;
+    const rank = move ? move.rank : 0;
     // Fail-soft: a result outside the window the caller asked for is only a bound.
-    if (best <= startAlpha) this.store(key, entry, lo, best, move);
-    else if (best >= startBeta) this.store(key, entry, best, hi, move);
-    else this.store(key, entry, best, best, move);
+    if (best <= startAlpha) TABLE.put(c0, c1, c2, c3, turn, lo, best, suit, rank);
+    else if (best >= startBeta) TABLE.put(c0, c1, c2, c3, turn, best, hi, suit, rank);
+    else TABLE.put(c0, c1, c2, c3, turn, best, best, suit, rank);
     return best;
-  }
-
-  /** Tighten the bounds kept for a position, and remember the leader's best card. */
-  private store(key: string, entry: Entry | undefined, lo: number, hi: number, move: BestMove | null): void {
-    this.table.set(key, {
-      lo: Math.max(entry?.lo ?? 0, lo),
-      hi: Math.min(entry?.hi ?? 13, hi),
-      move: move ?? entry?.move ?? null,
-    });
   }
 
   private searchMoves(alpha: number, beta: number, first: BestMove | null, found?: { move: BestMove | null }): number {
@@ -278,22 +406,20 @@ export class Solver {
    * order of rank. Positions that differ only in which small cards are gone
    * play the same and share one entry.
    */
-  private positionKey(): string {
-    let key = "";
+  private positionKey(): void {
     for (let suit = 0; suit < 4; suit++) {
       const m0 = this.hands[suit]!;
       const m1 = this.hands[4 + suit]!;
       const m2 = this.hands[8 + suit]!;
-      const live = m0 | m1 | this.hands[8 + suit]! | this.hands[12 + suit]!;
+      let live = m0 | m1 | m2 | this.hands[12 + suit]!;
       let code = 1;
-      for (let bit = 12; bit >= 0; bit--) {
-        const b = 1 << bit;
-        if (!(live & b)) continue;
+      while (live) {
+        const b = 1 << (31 - Math.clz32(live));
+        live ^= b;
         code = code * 4 + (m0 & b ? 0 : m1 & b ? 1 : m2 & b ? 2 : 3);
       }
-      key += `${code},`;
+      this.code[suit] = code;
     }
-    return key + this.turn;
   }
 
   /** A card as its suit and place from the top among the cards still out. */
@@ -319,6 +445,7 @@ export class Solver {
   private tryMove(seat: number, suit: number, rank: number, alpha: number, beta: number): number {
     const bit = 1 << (rank - 2);
     this.hands[seat * 4 + suit] &= ~bit;
+    this.cardsLeft--;
     const at = this.trickLen;
     this.trickSeat[at] = seat;
     this.trickSuit[at] = suit;
@@ -329,9 +456,12 @@ export class Solver {
     if (this.trickLen === 4) {
       const winner = this.winner();
       const gain = (winner & 1) === 0 ? 1 : 0;
-      const [s0, s1, s2, s3] = this.trickSeat as [number, number, number, number];
-      const [u0, u1, u2, u3] = this.trickSuit as [number, number, number, number];
-      const [r0, r1, r2, r3] = this.trickRank as [number, number, number, number];
+      const seats = this.trickSeat;
+      const suits = this.trickSuit;
+      const ranks = this.trickRank;
+      const s0 = seats[0]!, s1 = seats[1]!, s2 = seats[2]!, s3 = seats[3]!;
+      const u0 = suits[0]!, u1 = suits[1]!, u2 = suits[2]!, u3 = suits[3]!;
+      const r0 = ranks[0]!, r1 = ranks[1]!, r2 = ranks[2]!, r3 = ranks[3]!;
       this.trickLen = 0;
       this.turn = winner;
       value = gain + this.search(alpha - gain, beta - gain);
@@ -346,6 +476,7 @@ export class Solver {
     this.trickLen = at;
     this.turn = seat;
     this.hands[seat * 4 + suit] |= bit;
+    this.cardsLeft++;
     return value;
   }
 
@@ -430,8 +561,10 @@ export class Solver {
       let live = this.hands[suit]! | this.hands[4 + suit]! | this.hands[8 + suit]! | this.hands[12 + suit]!;
       for (let i = 0; i < len; i++) if (this.trickSuit[i] === suit) live |= 1 << (this.trickRank[i]! - 2);
       let previous = -1;
-      for (let bit = 12; bit >= 0; bit--) {
-        if (!(mask & (1 << bit))) continue;
+      let rest = mask;
+      while (rest) {
+        const bit = 31 - Math.clz32(rest);
+        rest ^= 1 << bit;
         const touching = previous >= 0 && (live & ((1 << previous) - 1) & ~((1 << (bit + 1)) - 1)) === 0;
         const rank = bit + 2;
         let score: number;

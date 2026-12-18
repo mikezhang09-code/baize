@@ -12,7 +12,9 @@
     "bench": "vite-node bench/run.ts --",
     "bench:solver": "vite-node bench/solver-speed.ts --",
     "bench:bidding": "vite-node bench/bidding-report.ts --",
-    "bench:auctions": "vite-node bench/auctions.ts --"
+    "bench:auctions": "vite-node bench/auctions.ts --",
+    "bench:leads": "vite-node bench/leads.ts --",
+    "bench:lead-study": "vite-node bench/lead-study.ts --"
   },
   "devDependencies": {
     "typescript": "^5.8.3",

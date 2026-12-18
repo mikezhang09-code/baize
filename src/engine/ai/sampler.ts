@@ -7,7 +7,7 @@ import { chooseCard, leadHint } from "./playCard";
 import { Solver } from "./solver";
 
 /**
- * Card play by sampled double-dummy analysis, for the last nine tricks of a deal.
+ * Card play by sampled double-dummy analysis, for the last ten tricks of a deal.
  *
  * The hidden cards are dealt at random many times, consistent with what this
  * player has seen: cards played, hands in view, and suits a player has shown out
@@ -48,9 +48,9 @@ export interface SamplerOptions {
 }
 
 export const DEFAULT_SAMPLER: SamplerOptions = {
-  endgameTricks: 9,
+  endgameTricks: 10,
   worlds: 12,
-  maxNodes: 900_000,
+  maxNodes: 6_000_000,
   candidates: 300,
   playReads: 60,
 };
