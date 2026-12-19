@@ -103,6 +103,40 @@ export function saveToken(link: TableLink, token: string): void {
   }
 }
 
+const LAST_TABLE = "baize-last-table";
+
+/** Remember the table last sat at, so the first page can offer a way back to it. */
+export function saveLastTable(link: TableLink): void {
+  try {
+    localStorage.setItem(LAST_TABLE, JSON.stringify({ server: link.server, table: link.table }));
+  } catch {
+    /* private mode */
+  }
+}
+
+/** The table last sat at, if its link still reads as one. */
+export function lastTable(): TableLink | null {
+  try {
+    const raw = localStorage.getItem(LAST_TABLE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<TableLink>;
+    const server = cleanServer(String(parsed.server ?? ""));
+    const table = String(parsed.table ?? "");
+    if (!server || !/^[a-z0-9]{4,32}$/.test(table)) return null;
+    return { server, table };
+  } catch {
+    return null;
+  }
+}
+
+export function forgetLastTable(): void {
+  try {
+    localStorage.removeItem(LAST_TABLE);
+  } catch {
+    /* private mode */
+  }
+}
+
 export function savedName(): string {
   try {
     return localStorage.getItem("baize-nickname") ?? "";

@@ -132,6 +132,10 @@ export interface Model {
   /** Set only at a table shared online; the solo game never has it. */
   online?: OnlineState | null;
   friends?: FriendsForm | null;
+  /** On the first page: a solo rubber is saved and can be picked up again. */
+  resume?: boolean;
+  /** On the first page: the online table last sat at, to go back to. */
+  lastTable?: TableLink | null;
 }
 
 function initialLang(): Lang {

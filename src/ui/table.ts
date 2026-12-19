@@ -19,7 +19,7 @@ import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
 import { parseWhyLog } from "./why";
-import { cleanServer, createTable, peekSeats, ServerError, type ServerPause, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
+import { cleanServer, createTable, forgetLastTable, lastTable, saveLastTable, peekSeats, ServerError, type ServerPause, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
 import type { TableAction, TableView } from "../online/protocol";
 import { toScreen } from "../online/rotate";
 import { swapAskedOfMe, tableShareUrl } from "./onlineView";
@@ -51,16 +51,45 @@ export function mount(target: Element): void {
     enterOnline(link, savedToken(link));
     return;
   }
-  const saved = loadRubber();
-  if (saved) {
-    // Pick the rubber up where it was left. Deals come from the seed, so the deal in hand is redealt as it was.
-    model.seed = saved.seed;
-    model.rubber = saved.rubber;
-    model.history = saved.history;
-    startDeal();
+  // The first page always opens: it offers the saved rubber, a new one, and the last online table.
+  if (location.hash === "#play") {
+    if (!resumeRubber()) beginRubber();
     return;
   }
-  if (location.hash === "#play") beginRubber();
+  showHome();
+}
+
+/** Pick the saved rubber up where it was left. Deals come from the seed, so the deal in hand is redealt as it was. */
+function resumeRubber(): boolean {
+  const saved = loadRubber();
+  if (!saved) return false;
+  model.resume = false;
+  model.lastTable = null;
+  model.seed = saved.seed;
+  model.rubber = saved.rubber;
+  model.history = saved.history;
+  startDeal();
+  return true;
+}
+
+/** The first page, with what can be picked up again. */
+function showHome(): void {
+  model.resume = !!loadRubber();
+  model.lastTable = lastTable();
+  paint();
+}
+
+/**
+ * Back to the first page from the solo game. The rubber stays saved, and a practised
+ * past deal is put away first so the rubber, not the practice deal, is what is kept.
+ */
+function goHome(): void {
+  if (model.practice) restorePractice();
+  ticket += 1;
+  remember();
+  const keep = model;
+  model = { ...freshModel(), lang: keep.lang, muted: keep.muted, ai: keep.ai, aiModels: keep.aiModels, archive: keep.archive };
+  showHome();
 }
 
 function remember(): void {
@@ -384,7 +413,22 @@ function onClick(event: Event): void {
     paint();
     return;
   }
+  if (action === "home") {
+    goHome();
+    return;
+  }
+  if (action === "resume") {
+    tableAudio.unlock();
+    if (!resumeRubber()) showHome();
+    return;
+  }
+  if (action === "back-to-table") {
+    if (model.lastTable) location.assign(shareUrl(location.href, model.lastTable));
+    return;
+  }
   if (action === "start") {
+    model.resume = false;
+    model.lastTable = null;
     const input = root?.querySelector<HTMLInputElement>("#seed");
     const parsed = Number(input?.value);
     model.seed = Number.isFinite(parsed) && input?.value.trim() !== "" ? Math.floor(parsed) : model.seed;
@@ -1186,8 +1230,16 @@ function finishPractice(score: ReturnType<typeof scoreDeal>): void {
 
 /** Put the rubber back exactly as it was when practice began. */
 function leavePractice(): void {
+  if (!restorePractice()) return;
+  paint();
+  // The robots pick up where they were waiting.
+  if (model.phase === "bid" || model.phase === "play") advance();
+}
+
+/** Put the rubber back as it was before the past deal was practised. */
+function restorePractice(): boolean {
   const practice = model.practice;
-  if (!practice) return;
+  if (!practice) return false;
   ticket += 1;
   const stash = practice.stash;
   model.practice = null;
@@ -1210,9 +1262,7 @@ function leavePractice(): void {
   forgetAdvice();
   model.archiveOpen = false;
   model.replay = null;
-  paint();
-  // The robots pick up where they were waiting.
-  if (model.phase === "bid" || model.phase === "play") advance();
+  return true;
 }
 
 /* ---------- Playing with friends at a table on the game server ---------- */
@@ -1288,7 +1338,10 @@ function onlineAction(action: string | undefined, target: HTMLElement): boolean 
     case "online-copy":
       copyTableLink();
       return true;
+    case "home":
     case "online-solo":
+      // Leave the table for the first page. The seat stays ours: after a short grace a
+      // robot plays it, and the table link (or "Back to table" on the first page) takes it back.
       feed?.stop();
       feed = null;
       location.assign(soloUrl(location.href));
@@ -1320,6 +1373,12 @@ function onlineAction(action: string | undefined, target: HTMLElement): boolean 
     default:
       return false;
   }
+}
+
+/** A table the server no longer has is not offered on the first page again. */
+function forgetGoneTable(link: TableLink): void {
+  const last = lastTable();
+  if (last && last.table === link.table && last.server === link.server) forgetLastTable();
 }
 
 function seatFrom(target: HTMLElement): Seat | null {
@@ -1359,7 +1418,10 @@ async function loadSeats(): Promise<void> {
     online.pause = null;
     // Without the seats the page still joins, at the first free seat.
     const message = error instanceof Error ? error.message : String(error);
-    if (message === "no such table") online.error = onlineText().tableGone;
+    if (message === "no such table") {
+      online.error = onlineText().tableGone;
+      forgetGoneTable(online.link);
+    }
     paint();
   }
 }
@@ -1378,6 +1440,7 @@ async function claimSeat(link: TableLink, name: string, token: string | null): P
       paint();
     });
     saveToken(link, reply.token);
+    saveLastTable(link);
     online.token = reply.token;
     online.busy = false;
     online.pause = null;
@@ -1387,7 +1450,10 @@ async function claimSeat(link: TableLink, name: string, token: string | null): P
     online.pause = null;
     const message = error instanceof Error ? error.message : String(error);
     online.error = message === "no such table" ? onlineText().tableGone : pauseMessage(error) ?? message;
-    if (message === "no such table") online.token = null;
+    if (message === "no such table") {
+      online.token = null;
+      forgetGoneTable(link);
+    }
     else if (token) online.token = token;
     paint();
   }
@@ -1429,6 +1495,7 @@ async function createFromForm(): Promise<void> {
     saveName(name);
     const link: TableLink = { server, table: reply.id };
     saveToken(link, reply.token);
+    saveLastTable(link);
     history.replaceState(null, "", shareUrl(location.href, link));
     model.friends = null;
     model.online = { link, token: reply.token, view: null, status: "connecting", name, error: null, busy: false };

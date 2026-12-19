@@ -83,4 +83,23 @@ describe("solo game without a server", () => {
     expect(store.has("baize-rubber") || [...store.keys()].some((key) => key.includes("rubber"))).toBe(true);
     expect(network).not.toHaveBeenCalled();
   });
+
+  it("goes home mid-rubber and picks the same rubber up again", () => {
+    const before = store.get("baize-rubber");
+    expect(before).toBeTruthy();
+    expect(root.innerHTML).toContain('data-action="home"');
+    handlers.click!({ target: new FakeElement("home") });
+    // The first page, offering the saved rubber, a new one and play with friends.
+    expect(root.innerHTML).not.toContain('class="shell');
+    expect(root.innerHTML).toContain('data-action="resume"');
+    expect(root.innerHTML).toContain('data-action="friends-open"');
+    // Robots waiting to call stay quiet on the first page.
+    vi.advanceTimersByTime(5_000);
+    expect(root.innerHTML).not.toContain('class="shell');
+    expect(store.get("baize-rubber")).toBe(before);
+    handlers.click!({ target: new FakeElement("resume") });
+    expect(root.innerHTML).toContain('class="shell');
+    expect(JSON.parse(store.get("baize-rubber")!).seed).toBe(JSON.parse(before!).seed);
+    expect(network).not.toHaveBeenCalled();
+  });
 });

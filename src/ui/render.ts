@@ -808,8 +808,10 @@ function intro(model: Model): string {
       <p class="lede">${esc(text.lede)}</p>
       <label>${esc(text.seed)} <input id="seed" inputmode="numeric" value="${model.seed}" aria-label="${esc(text.seed)}" /></label>
       <div class="intro-actions">
-        <button type="button" class="primary" data-action="start">${esc(text.start)}</button>
+        ${model.resume ? `<button type="button" class="primary" data-action="resume">${esc(text.resumeRubber)}</button>` : ""}
+        <button type="button"${model.resume ? "" : ` class="primary"`} data-action="start">${esc(model.resume ? text.newRubber : text.start)}</button>
         <button type="button" data-action="friends-open">${esc(text.friends)}</button>
+        ${model.lastTable ? `<button type="button" data-action="back-to-table">${esc(fill(text.backToOnlineTable, { id: model.lastTable.table }))}</button>` : ""}
         <button type="button" data-action="open-tutorial">${esc(text.tutorial)}</button>
         <button type="button" data-action="open-play-lesson">${esc(text.playLesson)}</button>
         <button type="button" data-action="open-playbook">${esc(text.playbook)}</button>
@@ -862,6 +864,7 @@ export function renderApp(model: Model): string {
       <div class="brand"><span>Baize</span><small>${esc(brandLine)}</small></div>
       <div class="live-score"><span>${esc(sidesIn(text.we))} ${total.NS}</span><span>${esc(sidesIn(text.they))} ${total.EW}</span></div>
       <div class="top-actions">
+        <button type="button" class="home-button" data-action="${online ? "online-solo" : "home"}" title="${esc(text.homeTitle)}">${esc(text.home)}</button>
         <button type="button" class="lang-switch" data-action="lang">${esc(text.langSwitch)}</button>
         <button type="button" data-action="sound">${model.muted ? esc(text.soundOff) : esc(text.soundOn)}</button>
         ${practising ? `<button type="button" class="primary" data-action="practice-leave">${esc(text.practiceLeave)}</button>` : ""}
@@ -878,7 +881,6 @@ export function renderApp(model: Model): string {
         <button type="button" data-action="open-coach">${esc(text.coach)}</button>
         ${model.phase === "done" && !practising ? `<button type="button" data-action="new">${esc(text.newRubber)}</button>` : ""}
         ${model.rubber && !model.rubber.rubberOver && !practising ? `<button type="button" data-action="end">${esc(model.confirmEnd ? text.leaveNow : text.leave)}</button>` : ""}
-        ${online ? `<button type="button" data-action="online-solo">${esc(text.backToSolo)}</button>` : ""}
       </div>
     </header>
     <div class="layout">

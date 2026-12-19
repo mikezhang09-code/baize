@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanServer, joinTable, linkFromUrl, pauseFor, sendAction, ServerError, shareUrl, soloUrl, withWake } from "../src/online/client";
+import { cleanServer, forgetLastTable, joinTable, lastTable, saveLastTable, linkFromUrl, pauseFor, sendAction, ServerError, shareUrl, soloUrl, withWake } from "../src/online/client";
 import { turnFor, toScreen } from "../src/online/rotate";
 import { SEATS } from "../src/engine/types";
 import type { TableView } from "../src/online/protocol";
@@ -33,6 +33,30 @@ describe("table links", () => {
     expect(cleanServer("http://localhost:8080")).toBe("http://localhost:8080");
     expect(cleanServer("javascript:alert(1)")).toBe("");
     expect(linkFromUrl("https://x.github.io/baize/?table=ab<script>&server=https://a.b")).toBeNull();
+  });
+});
+
+describe("the last table, offered on the first page", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is kept, read back, and forgotten", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    });
+    expect(lastTable()).toBeNull();
+    saveLastTable({ server: "https://8080-box.instabox.dev", table: "abcd2345" });
+    expect(lastTable()).toEqual({ server: "https://8080-box.instabox.dev", table: "abcd2345" });
+    // A link that does not read as a table is never offered.
+    store.set("baize-last-table", JSON.stringify({ server: "javascript:alert(1)", table: "abcd2345" }));
+    expect(lastTable()).toBeNull();
+    store.set("baize-last-table", "not json");
+    expect(lastTable()).toBeNull();
+    saveLastTable({ server: "https://8080-box.instabox.dev", table: "abcd2345" });
+    forgetLastTable();
+    expect(lastTable()).toBeNull();
   });
 });
 

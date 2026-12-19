@@ -184,6 +184,10 @@ export interface Copy {
   sitHere: string;
   startRubber: string;
   backToSolo: string;
+  home: string;
+  homeTitle: string;
+  resumeRubber: string;
+  backToOnlineTable: string;
   leaveSeat: string;
   tableLine: string;
   invite: string;
@@ -408,6 +412,10 @@ const EN: Copy = {
   sitHere: "Sit here",
   startRubber: "Deal the first hand",
   backToSolo: "Back to solo play",
+  home: "Home",
+  homeTitle: "Back to the first page. Your rubber is kept, and an online seat waits for you while a robot plays it.",
+  resumeRubber: "Continue the rubber",
+  backToOnlineTable: "Back to table {id}",
   leaveSeat: "Give my seat to a robot",
   tableLine: "Table {id}",
   invite: "Invite",
@@ -632,6 +640,10 @@ const ZH: Copy = {
   sitHere: "坐这里",
   startRubber: "发第一副牌",
   backToSolo: "回到单人游戏",
+  home: "首页",
+  homeTitle: "回到首页。单人这一盘会保留；在线座位会给你留着，期间由机器人代打。",
+  resumeRubber: "继续这一盘",
+  backToOnlineTable: "回到牌桌 {id}",
   leaveSeat: "把座位交给机器人",
   tableLine: "牌桌 {id}",
   invite: "邀请",

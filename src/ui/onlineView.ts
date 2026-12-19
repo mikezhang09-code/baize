@@ -202,7 +202,7 @@ export function lobbyPage(model: Model): string {
       <p class="eyebrow">${esc(fill(text.tableLine, { id: online.link.table }))}</p>
       <h1>Baize</h1>
       <p class="online-status">${esc(online.pause === "resting" || online.status === "resting" ? text.resting : online.pause === "waking" || online.status === "waking" ? text.waking : online.status === "lost" ? text.lost : text.connecting)}</p>
-      <div class="intro-actions"><button type="button" data-action="online-solo">${esc(text.backToSolo)}</button></div>
+      <div class="intro-actions"><button type="button" data-action="online-solo">${esc(text.home)}</button></div>
     </div></div>`;
   }
   if (!online.token || !view) {
@@ -216,7 +216,7 @@ export function lobbyPage(model: Model): string {
       ${statusLine(model)}
       <div class="intro-actions">
         <button type="button" class="primary" data-action="online-join" ${online.busy ? "disabled" : ""}>${esc(joinLabel(model))}</button>
-        <button type="button" data-action="online-solo">${esc(text.backToSolo)}</button>
+        <button type="button" data-action="online-solo">${esc(text.home)}</button>
       </div>
     </div></div>`;
   }
@@ -233,7 +233,7 @@ export function lobbyPage(model: Model): string {
     ${statusLine(model)}
     <div class="intro-actions">
       ${seated ? `<button type="button" class="primary" data-action="online-start">${esc(text.startRubber)}</button>` : ""}
-      <button type="button" data-action="online-solo">${esc(text.backToSolo)}</button>
+      <button type="button" data-action="online-solo">${esc(text.home)}</button>
     </div>
   </div></div>`;
 }
