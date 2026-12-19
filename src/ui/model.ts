@@ -3,7 +3,7 @@ import type { AuctionState, Card, DealScore, PlayState, RubberState, Seat, Side 
 import { loadArchive, type DealRecord } from "./archive";
 import { loadAiSettings, loadModelList, type Advice, type AiSettings, type Explanation } from "./coach";
 import type { Lang } from "./i18n";
-import type { LinkStatus, TableLink } from "../online/client";
+import type { LinkStatus, ServerPause, TableLink } from "../online/client";
 import type { TableView } from "../online/protocol";
 
 export type Phase = "intro" | "shuffle" | "bid" | "play" | "resolve" | "result" | "done";
@@ -52,6 +52,8 @@ export interface OnlineState {
   name: string;
   error: string | null;
   busy: boolean;
+  /** Set while a seat or an action waits for the game server to wake. */
+  pause?: ServerPause | null;
   /** The table link was copied a moment ago. */
   copied?: boolean;
 }
@@ -62,6 +64,8 @@ export interface FriendsForm {
   name: string;
   error: string | null;
   busy: boolean;
+  /** Set while making the table waits for the game server to wake. */
+  pause?: ServerPause | null;
 }
 
 export interface Model {

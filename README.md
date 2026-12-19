@@ -26,6 +26,12 @@ npx vite-node server/smoke.ts -- http://localhost:8080   # play a test deal thro
 
 The **Deploy the table server to Instabox** workflow (`.github/workflows/instabox.yml`) copies the server and page to an existing Instabox machine, starts it, publishes the port as a public https link, and plays a test deal through that link. It uses the `INSTABOX_API_KEY` secret and never creates a machine. The link it prints opens the game straight from the server; from GitHub Pages, paste it under **Play with friends** as the game server.
 
+### Starting a game night
+
+The Instabox free plan pauses the machine after 30 idle minutes. A pause keeps the server and its tables in memory, and opening the link wakes it in a few seconds, so usually you just open the link. If that ever fails (for example after the machine was stopped), run **Start the game server** (`.github/workflows/instabox-start.yml`) from the Actions tab: it wakes the machine through the link, starts the installed server only if it is not running, and never restarts a running one, so open tables survive. Tick "Only report" to see the machine's state without waking it. New code reaches the server only through the full deploy above, which restarts it and closes open tables.
+
+On the free plan a run also ends after 120 minutes, even mid-game: the machine pauses and then rests for 5 to 20 minutes before it can wake. Tables are kept, and the page says the server is taking a short break and carries on by itself. A table made from GitHub Pages gives friends a Pages link, which opens even while the machine rests and shows that message; a link straight to the server shows an Instabox error until it is back.
+
 ## The coach
 
 When a call or card is yours, **Suggest** shows what the robots would do in your seat and why (`src/engine/ai/coach.ts`). For a call, that means your points and shape and what the call shows under Agreement. For a card, it means the trick it wins or gives up, the tricks still needed, who has shown out, and the trumps still out. In the last ten tricks it also gives the share of sampled layouts in which the card makes or defeats the contract, and the next best card. It decides from your hand, dummy, the auction and the cards played, exactly as a robot would in your chair, and never from a hidden hand.

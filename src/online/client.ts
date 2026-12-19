@@ -119,35 +119,121 @@ export function saveName(name: string): void {
   }
 }
 
-async function post<T>(url: string, body: unknown): Promise<T> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) throw new Error(data.error ?? `server answered ${response.status}`);
-  return data;
-}
+/**
+ * Why the game server could not answer for now. "waking": Instabox is resuming a paused
+ * machine, which takes a few seconds. "resting": the free plan's cooldown after a long
+ * run, which lasts minutes. The tables stay on the server either way.
+ */
+export type ServerPause = "waking" | "resting";
 
-export function createTable(server: string, name: string): Promise<JoinReply> {
-  return post<JoinReply>(`${server}/api/tables`, { name });
-}
-
-export function joinTable(link: TableLink, name: string, token?: string | null, seat?: Seat): Promise<JoinReply> {
-  return post<JoinReply>(`${link.server}/api/tables/${link.table}/join`, { name, token: token ?? undefined, seat });
-}
-
-export async function sendAction(link: TableLink, token: string, action: TableAction): Promise<string | null> {
-  try {
-    const reply = await post<{ ok: boolean; error?: string }>(`${link.server}/api/tables/${link.table}/action`, { token, action });
-    return reply.ok ? null : reply.error ?? "refused";
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+/** A failed request to the game server, with the status (0 when no answer came at all). */
+export class ServerError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly pause: ServerPause | null,
+  ) {
+    super(message);
   }
 }
 
-export type LinkStatus = "connecting" | "live" | "polling" | "lost";
+/** Read Instabox's answers for a paused machine apart from the game server's own refusals. */
+export function pauseFor(status: number, body: string): ServerPause | null {
+  if (/cooldown/i.test(body)) return "resting";
+  if (status === 0) return "waking";
+  if (status === 502 || status === 503 || status === 504) return /too many tables/.test(body) ? null : "waking";
+  if (status === 409 && /operation_conflict|waking|resum/i.test(body)) return "waking";
+  return null;
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    throw new ServerError(error instanceof Error ? error.message : String(error), 0, "waking");
+  }
+  const text = await response.text().catch(() => "");
+  let data: (T & { error?: string }) | Record<string, never> = {};
+  try {
+    data = JSON.parse(text) as T & { error?: string };
+  } catch {
+    /* not JSON: Instabox's own page */
+  }
+  if (!response.ok) {
+    const message = typeof (data as { error?: unknown }).error === "string" ? (data as { error: string }).error : `server answered ${response.status}`;
+    throw new ServerError(message, response.status, pauseFor(response.status, text));
+  }
+  return data as T;
+}
+
+function post<T>(url: string, body: unknown): Promise<T> {
+  return request<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+export interface WakeOptions {
+  /** How long to keep trying while the server wakes. */
+  waitMs?: number;
+  /** Retry when no answer came at all; off for actions, which may have reached the table. */
+  retryNoAnswer?: boolean;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+/**
+ * Run a request, and while Instabox wakes the machine, tell the page and try again every
+ * few seconds. A cooldown is told at once and not waited out, since it lasts minutes.
+ */
+export async function withWake<T>(task: () => Promise<T>, onPause: (pause: ServerPause) => void, options: WakeOptions = {}): Promise<T> {
+  const waitMs = options.waitMs ?? 90_000;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  const now = options.now ?? (() => Date.now());
+  const started = now();
+  for (;;) {
+    try {
+      return await task();
+    } catch (error) {
+      if (!(error instanceof ServerError) || !error.pause) throw error;
+      onPause(error.pause);
+      const retry = error.pause === "waking" && (options.retryNoAnswer !== false || error.status !== 0);
+      if (!retry || now() - started >= waitMs) throw error;
+      await sleep(3_000);
+    }
+  }
+}
+
+export function createTable(server: string, name: string, onPause: (pause: ServerPause) => void = () => {}): Promise<JoinReply> {
+  return withWake(() => post<JoinReply>(`${server}/api/tables`, { name }), onPause);
+}
+
+export function joinTable(link: TableLink, name: string, token?: string | null, seat?: Seat, onPause: (pause: ServerPause) => void = () => {}): Promise<JoinReply> {
+  // Without a token, a join that got no answer may already hold a seat: don't take a second.
+  return withWake(() => post<JoinReply>(`${link.server}/api/tables/${link.table}/join`, { name, token: token ?? undefined, seat }), onPause, {
+    retryNoAnswer: Boolean(token),
+  });
+}
+
+/** What went wrong with an action: the server's refusal, or the server pausing. */
+export interface ActionProblem {
+  message: string;
+  pause: ServerPause | null;
+}
+
+export async function sendAction(link: TableLink, token: string, action: TableAction): Promise<ActionProblem | null> {
+  try {
+    const reply = await withWake(() => post<{ ok: boolean; error?: string }>(`${link.server}/api/tables/${link.table}/action`, { token, action }), () => {}, {
+      waitMs: 45_000,
+      retryNoAnswer: false,
+    });
+    return reply.ok ? null : { message: reply.error ?? "refused", pause: null };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof ServerError && error.status !== 0 && error.pause) return { message, pause: error.pause };
+    return { message, pause: null };
+  }
+}
+
+export type LinkStatus = "connecting" | "live" | "polling" | "lost" | ServerPause;
 
 /**
  * Keep a table's view coming. A stream of server-sent events is tried first; if it
@@ -242,12 +328,13 @@ export class TableFeed {
     this.onStatus("polling");
     const poll = async () => {
       try {
-        const response = await fetch(`${this.link.server}/api/tables/${this.link.table}/view?token=${encodeURIComponent(this.token)}`, { cache: "no-store" });
-        if (!response.ok) throw new Error(String(response.status));
-        this.take((await response.json()) as TableView);
+        const view = await request<TableView>(`${this.link.server}/api/tables/${this.link.table}/view?token=${encodeURIComponent(this.token)}`, { cache: "no-store" });
+        this.take(view);
         if (this.poller !== null) this.onStatus("polling");
-      } catch {
-        this.onStatus("lost");
+      } catch (error) {
+        // No answer at all is the player's own connection; Instabox pausing answers 503 or 409.
+        const pause = error instanceof ServerError && error.status !== 0 ? error.pause : null;
+        this.onStatus(pause ?? "lost");
       }
     };
     void poll();

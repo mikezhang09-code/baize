@@ -190,6 +190,9 @@ export interface Copy {
   connecting: string;
   polling: string;
   lost: string;
+  waking: string;
+  resting: string;
+  stillWaking: string;
   watching: string;
   lobbyHelp: string;
   serverMissing: string;
@@ -387,6 +390,9 @@ const EN: Copy = {
   connecting: "Connecting to the table…",
   polling: "Slow link: checking the table every 2 seconds",
   lost: "Can't reach the game server. Trying again…",
+  waking: "The game server is waking up, one moment…",
+  resting: "The game server is taking a short break after a long run. Your table is kept, and play carries on by itself in about 5 to 20 minutes.",
+  stillWaking: "The game server is still waking up. Try again in a moment.",
   watching: "All four seats are taken, so you are watching.",
   lobbyHelp: "Seats without a player are played by robots. Anyone seated can deal the first hand.",
   serverMissing: "Enter the game server's https address.",
@@ -584,6 +590,9 @@ const ZH: Copy = {
   connecting: "正在连接牌桌……",
   polling: "连接较慢：每 2 秒刷新一次",
   lost: "连不上游戏服务器，正在重试……",
+  waking: "游戏服务器正在唤醒，请稍等……",
+  resting: "游戏服务器连续运行较久，正在短暂休息。牌桌会保留，大约 5 到 20 分钟后自动继续。",
+  stillWaking: "游戏服务器还在唤醒中，请稍后再试。",
   watching: "四个座位都有人了，你在旁观。",
   lobbyHelp: "没有人的座位由机器人来打。任何入座的人都可以发第一副牌。",
   serverMissing: "请输入游戏服务器的 https 地址。",

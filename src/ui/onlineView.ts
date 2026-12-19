@@ -39,7 +39,10 @@ export function occupantLabel(model: Model, screenSeat: Seat): string | null {
 function statusLine(model: Model): string {
   const online = model.online!;
   const text = copy(model.lang);
+  if (online.busy && online.pause) return `<p class="online-status">${esc(online.pause === "resting" ? text.resting : text.waking)}</p>`;
   if (online.error) return `<p class="online-error">${esc(online.error)}</p>`;
+  if (online.status === "waking") return `<p class="online-status">${esc(text.waking)}</p>`;
+  if (online.status === "resting") return `<p class="online-status">${esc(text.resting)}</p>`;
   if (online.status === "connecting" && online.token) return `<p class="online-status">${esc(text.connecting)}</p>`;
   if (online.status === "polling") return `<p class="online-status">${esc(text.polling)}</p>`;
   if (online.status === "lost") return `<p class="online-error">${esc(text.lost)}</p>`;
@@ -52,6 +55,8 @@ export function onlineHeaderNote(model: Model): string {
   if (!online) return "";
   const text = copy(model.lang);
   if (online.status === "lost") return text.lost;
+  if (online.status === "waking") return text.waking;
+  if (online.status === "resting") return text.resting;
   if (online.status === "polling") return text.polling;
   if (online.status === "connecting") return text.connecting;
   if (online.view?.notice) return online.view.notice;
@@ -79,7 +84,7 @@ export function lobbyPage(model: Model): string {
     return `<div class="intro"><div class="intro-lamp"></div><div class="intro-card online-card">
       <p class="eyebrow">${esc(fill(text.tableLine, { id: online.link.table }))}</p>
       <h1>Baize</h1>
-      <p class="online-status">${esc(online.status === "lost" ? text.lost : text.connecting)}</p>
+      <p class="online-status">${esc(online.pause === "resting" || online.status === "resting" ? text.resting : online.pause === "waking" || online.status === "waking" ? text.waking : online.status === "lost" ? text.lost : text.connecting)}</p>
       <div class="intro-actions"><button type="button" data-action="online-solo">${esc(text.backToSolo)}</button></div>
     </div></div>`;
   }
@@ -127,7 +132,7 @@ export function friendsOverlay(model: Model): string {
     <label class="field">${esc(text.serverLabel)} <input id="friends-server" inputmode="url" placeholder="https://" value="${esc(form.server)}" /></label>
     <p class="field-help">${esc(text.serverHelp)}</p>
     <label class="field">${esc(text.nickname)} <input id="friends-name" maxlength="20" autocomplete="nickname" value="${esc(form.name)}" /></label>
-    ${form.error ? `<p class="online-error">${esc(form.error)}</p>` : ""}
+    ${form.busy && form.pause ? `<p class="online-status">${esc(form.pause === "resting" ? text.resting : text.waking)}</p>` : form.error ? `<p class="online-error">${esc(form.error)}</p>` : ""}
     <div class="sheet-actions">
       <button type="button" class="primary" data-action="friends-create" ${form.busy ? "disabled" : ""}>${esc(text.createTable)}</button>
       <button type="button" data-action="friends-close">${esc(text.backToSolo)}</button>

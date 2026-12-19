@@ -19,7 +19,7 @@ import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
 import { parseWhyLog } from "./why";
-import { cleanServer, createTable, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
+import { cleanServer, createTable, ServerError, type ServerPause, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
 import type { TableAction, TableView } from "../online/protocol";
 import { toScreen } from "../online/rotate";
 import { tableShareUrl } from "./onlineView";
@@ -1307,15 +1307,21 @@ async function claimSeat(link: TableLink, name: string, token: string | null): P
   online.error = null;
   paint();
   try {
-    const reply = await joinTable(link, name, token);
+    const reply = await joinTable(link, name, token, undefined, (pause) => {
+      if (model.online !== online || online.pause === pause) return;
+      online.pause = pause;
+      paint();
+    });
     saveToken(link, reply.token);
     online.token = reply.token;
     online.busy = false;
+    online.pause = null;
     startFeed(link, reply.token);
   } catch (error) {
     online.busy = false;
+    online.pause = null;
     const message = error instanceof Error ? error.message : String(error);
-    online.error = message === "no such table" ? onlineText().tableGone : message;
+    online.error = message === "no such table" ? onlineText().tableGone : pauseMessage(error) ?? message;
     if (message === "no such table") online.token = null;
     else if (token) online.token = token;
     paint();
@@ -1349,7 +1355,11 @@ async function createFromForm(): Promise<void> {
   paint();
   tableAudio.unlock();
   try {
-    const reply = await createTable(server, name);
+    const reply = await createTable(server, name, (pause) => {
+      if (model.friends !== form || form.pause === pause) return;
+      form.pause = pause;
+      paint();
+    });
     rememberServer(server);
     saveName(name);
     const link: TableLink = { server, table: reply.id };
@@ -1362,9 +1372,18 @@ async function createFromForm(): Promise<void> {
     startFeed(link, reply.token);
   } catch (error) {
     form.busy = false;
-    form.error = error instanceof Error ? error.message : String(error);
+    form.pause = null;
+    form.error = pauseMessage(error) ?? (error instanceof Error ? error.message : String(error));
     paint();
   }
+}
+
+/** A friendly line for a game server that is waking or resting, else null. */
+function pauseMessage(error: unknown): string | null {
+  const pause: ServerPause | null = error instanceof ServerError ? error.pause : null;
+  if (pause === "resting") return onlineText().resting;
+  if (pause === "waking") return onlineText().stillWaking;
+  return null;
 }
 
 function startFeed(link: TableLink, token: string): void {
@@ -1380,8 +1399,9 @@ function startFeed(link: TableLink, token: string): void {
 async function act(action: TableAction): Promise<void> {
   const online = model.online;
   if (!online?.token) return;
-  const error = await sendAction(online.link, online.token, action);
+  const problem = await sendAction(online.link, online.token, action);
   if (model.online !== online) return;
+  const error = !problem ? null : problem.pause === "resting" ? onlineText().resting : problem.pause === "waking" ? onlineText().stillWaking : problem.message;
   online.error = error;
   if (error && !model.coachSettings) paint();
 }
