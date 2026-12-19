@@ -1,0 +1,187 @@
+name: Start the game server
+
+# One click before a game night. Wakes the Instabox machine the way a friend would
+# (by opening the public link), and makes sure the table server is running there.
+# A server that is already up is left alone, so open tables are kept. It never
+# copies new code to the machine: for that, run "Deploy the table server to Instabox".
+# The API key comes from the INSTABOX_API_KEY secret and is never printed. It never
+# creates machines or changes the machine's plan or settings.
+
+on:
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: "Only report how the machine is, without waking it"
+        type: boolean
+        required: false
+        default: false
+      machine:
+        description: "Instabox machine name or id (leave blank if you have only one)"
+        required: false
+        default: ""
+      port:
+        description: "Port the server listens on inside the machine"
+        required: false
+        default: "8080"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instabox
+  cancel-in-progress: false
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+      MACHINE_INPUT: ${{ inputs.machine }}
+      PORT: ${{ inputs.port || '8080' }}
+      CHECK_ONLY: ${{ inputs.check_only }}
+    steps:
+      - name: Install the Instabox CLI
+        run: |
+          test -n "$INSTABOX_API_KEY" || { echo "The INSTABOX_API_KEY secret is missing"; exit 1; }
+          npm install -g instabox@latest >/dev/null
+          instabox --version || true
+
+      - name: Find the machine and its link (without waking it)
+        id: machine
+        run: |
+          if [ -n "$MACHINE_INPUT" ]; then
+            name="$MACHINE_INPUT"
+          else
+            name=$(instabox ls --json 2>/dev/null | node -e '
+              let raw = ""; process.stdin.on("data", (c) => (raw += c)).on("end", () => {
+                let data; try { data = JSON.parse(raw); } catch { process.exit(0); }
+                const list = Array.isArray(data) ? data : data.machines ?? data.data ?? data.items ?? [];
+                if (list.length === 1) console.log(list[0].name || list[0].id);
+                else console.error(`Found ${list.length} machines; name one in the machine input.`);
+              });')
+          fi
+          test -n "$name" || { echo "Could not pick a machine; run this by hand and name one."; exit 1; }
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          state=$(instabox get "$name" --json 2>/dev/null | node -e '
+            let raw = ""; process.stdin.on("data", (c) => (raw += c)).on("end", () => {
+              try { const m = JSON.parse(raw); console.log(m.state ?? m.status ?? "unknown"); } catch { console.log("unknown"); }
+            });')
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "Machine $name is: $state (before this run touched it)"
+          ports=$(instabox port ls "$name" 2>&1 || true)
+          echo "$ports"
+          url=$(printf '%s\n' "$ports" | grep -oE "https://$PORT-[A-Za-z0-9.-]+" | head -n 1)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Public link: ${url:-not published}"
+          echo "Recent machine log (read-only):"
+          instabox logs "$name" --tail 15 2>&1 | sed -E 's/(token|key|secret)[^ ]*/\1=…/Ig' || true
+
+      - name: Wake it by opening the public link, like a friend would
+        id: link
+        if: ${{ inputs.check_only != true && steps.machine.outputs.url != '' }}
+        env:
+          URL: ${{ steps.machine.outputs.url }}
+        run: |
+          start=$(date +%s)
+          answered=no
+          for i in $(seq 1 12); do
+            res=$(curl -s -o /tmp/health.txt -D /tmp/headers.txt -w '%{http_code} %{time_total}' -m 90 "$URL/api/health" || true)
+            code=${res%% *}; took=${res#* }
+            [ -n "$code" ] || code=000
+            body=$(head -c 200 /tmp/health.txt 2>/dev/null | tr -d '\n')
+            echo "Try $i: HTTP $code after ${took}s  $body"
+            grep -i '^retry-after' /tmp/headers.txt || true
+            if [ "$code" = "200" ]; then answered=yes; break; fi
+            sleep 5
+          done
+          total=$(( $(date +%s) - start ))
+          echo "answered=$answered" >> "$GITHUB_OUTPUT"
+          echo "seconds=$total" >> "$GITHUB_OUTPUT"
+          echo "health=$(head -c 200 /tmp/health.txt 2>/dev/null | tr -d '\n')" >> "$GITHUB_OUTPUT"
+          echo "The link answered: $answered, after ${total}s in all"
+
+      - name: Wake it from Instabox if the link did not
+        if: ${{ inputs.check_only != true && steps.link.outputs.answered != 'yes' }}
+        env:
+          M: ${{ steps.machine.outputs.name }}
+        run: |
+          if instabox exec --timeout 60 "$M" -- true; then echo "Machine is running"; exit 0; fi
+          out=$(instabox wake "$M" 2>&1 || instabox resume "$M" 2>&1 || instabox start "$M" 2>&1 || true)
+          echo "$out"
+          if printf '%s' "$out" | grep -qi cooldown; then
+            echo "::error::Instabox is in its free-plan cooldown after a 2-hour run. Try again in 5 to 20 minutes."
+            exit 1
+          fi
+          for i in $(seq 1 30); do
+            if instabox exec --timeout 60 "$M" -- true; then echo "Machine is running"; exit 0; fi
+            sleep 5
+          done
+          echo "The machine did not wake up"; exit 1
+
+      - name: Make sure the table server is running (keeps open tables)
+        id: server
+        if: ${{ inputs.check_only != true }}
+        env:
+          M: ${{ steps.machine.outputs.name }}
+        run: |
+          health="node -e \"fetch('http://127.0.0.1:$PORT/api/health').then(r=>r.text()).then(t=>console.log(t)).catch(e=>{console.error(String(e));process.exit(1)})\""
+          if out=$(instabox exec "$M" -- "$health" 2>&1); then
+            echo "The server was already running, so it was left alone: $out"
+            echo "started=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "The server was not running: $out"
+            instabox exec "$M" -- 'test -x /data/baize/start.sh' || { echo "::error::No server is installed on the machine. Run the workflow \"Deploy the table server to Instabox\" once."; exit 1; }
+            instabox exec "$M" -- "/data/baize/start.sh $PORT"
+            sleep 3
+            if ! instabox exec "$M" -- "$health"; then
+              instabox exec "$M" -- 'tail -n 40 /data/baize/server.log || true'
+              instabox exec --background --cwd /data/baize "$M" -- node /data/baize/baize-server.mjs --port "$PORT" --static /data/baize/public
+              sleep 3
+              instabox exec "$M" -- "$health"
+            fi
+            echo "started=yes" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tables=$(instabox exec "$M" -- "$health" 2>/dev/null | grep -oE '"tables":[0-9]+' | cut -d: -f2)" >> "$GITHUB_OUTPUT"
+          instabox exec "$M" -- 'p=$(cat /data/baize/server.pid 2>/dev/null); if [ -n "$p" ]; then echo "Server process $p started: $(ps -o lstart= -p $p 2>/dev/null)"; fi; echo "Machine up since: $(uptime -s 2>/dev/null)"; echo "Server version: $(cat /data/baize/VERSION 2>/dev/null || echo unknown)"' || true
+
+      - name: Make sure the link is published
+        id: publish
+        if: ${{ inputs.check_only != true }}
+        env:
+          M: ${{ steps.machine.outputs.name }}
+          KNOWN: ${{ steps.machine.outputs.url }}
+        run: |
+          url="$KNOWN"
+          if [ -z "$url" ]; then
+            out=$(instabox port publish "$M" "$PORT" --public 2>&1 || true)
+            echo "$out"
+            url=$(printf '%s\n' "$out" | grep -oE 'https://[A-Za-z0-9.-]+' | head -n 1)
+          fi
+          test -n "$url" || { echo "No public link found"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 60 "$url/api/health" || echo 000)
+          echo "Link check: HTTP $code"
+          test "$code" = "200"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        if: always()
+        env:
+          M: ${{ steps.machine.outputs.name }}
+          BEFORE: ${{ steps.machine.outputs.state }}
+          URL: ${{ steps.publish.outputs.url || steps.machine.outputs.url }}
+          LINK_OK: ${{ steps.link.outputs.answered }}
+          LINK_SECS: ${{ steps.link.outputs.seconds }}
+          STARTED: ${{ steps.server.outputs.started }}
+          TABLES: ${{ steps.server.outputs.tables }}
+        run: |
+          {
+            echo "### Baize game server"
+            echo ""
+            echo "- Machine: ${M:-unknown}, was ${BEFORE:-unknown} before this run"
+            if [ "$CHECK_ONLY" = "true" ]; then echo "- Check only: nothing was woken or started"; fi
+            if [ -n "$LINK_OK" ]; then echo "- Opening the link woke it: ${LINK_OK} (${LINK_SECS}s)"; fi
+            if [ "$STARTED" = "no" ]; then echo "- Server was already running and was left alone; open tables: ${TABLES:-?}"; fi
+            if [ "$STARTED" = "yes" ]; then echo "- Server was not running, so it was started (no tables were open)"; fi
+            if [ -n "$URL" ]; then echo "- Play with friends: ${URL}/"; fi
+          } >> "$GITHUB_STEP_SUMMARY"

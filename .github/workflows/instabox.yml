@@ -57,6 +57,7 @@ jobs:
           mkdir -p bundle/public
           cp server-dist/baize-server.mjs bundle/
           cp -r dist/. bundle/public/
+          echo "${GITHUB_SHA:0:7} $(date -u +%Y-%m-%dT%H:%MZ)" > bundle/VERSION
           cat > bundle/start.sh <<'EOF'
           #!/bin/sh
           # Start (or restart) the Baize table server in the background.
