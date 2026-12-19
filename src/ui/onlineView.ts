@@ -75,6 +75,14 @@ export function lobbyPage(model: Model): string {
   const online = model.online!;
   const text = copy(model.lang);
   const view = online.view;
+  if (online.token && !view && !online.error) {
+    return `<div class="intro"><div class="intro-lamp"></div><div class="intro-card online-card">
+      <p class="eyebrow">${esc(fill(text.tableLine, { id: online.link.table }))}</p>
+      <h1>Baize</h1>
+      <p class="online-status">${esc(online.status === "lost" ? text.lost : text.connecting)}</p>
+      <div class="intro-actions"><button type="button" data-action="online-solo">${esc(text.backToSolo)}</button></div>
+    </div></div>`;
+  }
   if (!online.token || !view) {
     return `<div class="intro"><div class="intro-lamp"></div><div class="intro-card online-card">
       <button type="button" class="lang-switch" data-action="lang">${esc(text.langSwitch)}</button>

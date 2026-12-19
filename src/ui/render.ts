@@ -25,6 +25,13 @@ function letter(seat: Seat): Seat {
   return turned ? turned.toTable[seat] : seat;
 }
 
+/** Side names in a label, swapped for a player sitting East or West. */
+function sidesIn(label: string): string {
+  if (!turned?.swap) return label;
+  const swap: Record<string, string> = { NS: "EW", EW: "NS", "南北": "东西", "东西": "南北", "North–South": "East–West", "East–West": "North–South" };
+  return label.replace(/North–South|East–West|NS|EW|南北|东西/g, (found) => swap[found] ?? found);
+}
+
 /** The real name of a side drawn on screen as NS or EW. */
 function sideLabel(side: "NS" | "EW"): string {
   if (!turned?.swap) return side;
@@ -328,7 +335,7 @@ function auctionRows(model: Model): string {
     rows.push(`<tr>${cells.slice(i, i + 4).map((cell) => `<td class="${cell === text.pass ? "pass" : ""}">${cell ? esc(cell) : ""}</td>`).join("")}</tr>`);
   }
   if (rows.length === 0) rows.push(`<tr><td colspan="4" class="quiet">${esc(text.noCalls)}</td></tr>`);
-  return `<table class="auction"><thead><tr>${SEATS.map((seat) => `<th>${seat}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  return `<table class="auction"><thead><tr>${SEATS.map((seat) => `<th>${letter(seat)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
 function biddingBox(model: Model): string {
@@ -574,7 +581,7 @@ function scorePad(model: Model): string {
   const text = copy(model.lang);
   const cell = (n: number) => (n ? String(n) : "·");
   return `<section class="pad">
-    <header><span>${esc(text.we)}</span><span>${esc(text.they)}</span></header>
+    <header><span>${esc(sidesIn(text.we))}</span><span>${esc(sidesIn(text.they))}</span></header>
     <p class="pad-label">${esc(text.above)}</p>
     <p class="pad-row"><span>${cell(above.NS)}</span><span>${cell(above.EW)}</span></p>
     <div class="pad-rule"></div>
@@ -726,9 +733,9 @@ function signed(n: number): string {
 function rubberSummary(model: Model): string {
   const text = copy(model.lang);
   const rubber = model.rubber!;
-  const gameSide = rubber.nsGames >= 2 ? text.sideNS : rubber.ewGames >= 2 ? text.sideEW : text.sideNeither;
+  const gameSide = sidesIn(rubber.nsGames >= 2 ? text.sideNS : rubber.ewGames >= 2 ? text.sideEW : text.sideNeither);
   if (rubber.abandoned) return text.stoppedEarly;
-  const winner = rubber.winner === "NS" ? text.youWinRubber : rubber.winner === "EW" ? text.theyWinRubber : text.rubberTie;
+  const winner = rubber.winner === "NS" ? text.youWinRubber : rubber.winner === "EW" ? sidesIn(text.theyWinRubber) : text.rubberTie;
   const bonusSide = rubber.nsGames >= 2 ? "NS" : "EW";
   const bonus = (bonusSide === "NS" ? rubber.ewGames : rubber.nsGames) === 0 ? 700 : 500;
   return fill(text.rubberBonus, { side: gameSide, bonus, winner });
@@ -795,7 +802,7 @@ export function renderApp(model: Model): string {
   return `<div class="shell${practising ? " practising" : ""}">
     <header class="top">
       <div class="brand"><span>Baize</span><small>${esc(brandLine)}</small></div>
-      <div class="live-score"><span>${esc(text.we)} ${total.NS}</span><span>${esc(text.they)} ${total.EW}</span></div>
+      <div class="live-score"><span>${esc(sidesIn(text.we))} ${total.NS}</span><span>${esc(sidesIn(text.they))} ${total.EW}</span></div>
       <div class="top-actions">
         <button type="button" class="lang-switch" data-action="lang">${esc(text.langSwitch)}</button>
         <button type="button" data-action="sound">${model.muted ? esc(text.soundOff) : esc(text.soundOn)}</button>

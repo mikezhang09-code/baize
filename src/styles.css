@@ -899,3 +899,11 @@ button.primary { background: var(--gold); color: var(--ink); font-weight: 620; }
 .online-error { color: #ff9b8a; margin: 10px 0 0; }
 .sheet .online-error { color: var(--double); }
 .online-status { color: var(--ivory-deep); margin: 10px 0 0; font-style: italic; }
+.lobby-seat button {
+  border: 1px solid rgba(230, 195, 106, 0.6);
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: transparent;
+  color: var(--ivory);
+}
+.friends-sheet .sheet-actions button.primary { background: var(--ink); color: var(--paper); }
