@@ -24,6 +24,8 @@ import {
   type OnlineHistoryRow,
   type OnlinePhase,
   type SeatInfo,
+  type SeatOffer,
+  seatsCanMove,
   type TableAction,
   type TableView,
 } from "../src/online/protocol";
@@ -61,6 +63,10 @@ interface Player {
   /** Open event streams from this player's pages. */
   links: number;
   awaySince: number | null;
+  /** A seat picked during a deal, taken when the next deal starts. */
+  pending: Seat | null;
+  /** When the seat was picked: the first to pick a seat gets it. */
+  pendingAt: number;
 }
 
 export type ActResult = { ok: true } | { ok: false; error: string };
@@ -95,6 +101,9 @@ export class Table {
   private seats: Record<Seat, Player | null> = { N: null, E: null, S: null, W: null };
   /** Tokens of people watching without a seat. */
   private watchers = new Map<string, Player>();
+  /** Requests to change seats, made between deals. */
+  private offers: SeatOffer[] = [];
+  private picks = 0;
   private seed = randomSeed();
   private rubber: RubberState | null = null;
   private history: OnlineHistoryRow[] = [];
@@ -159,10 +168,11 @@ export class Table {
 
   /**
    * Take a seat. A known token gets its own seat back. Otherwise the requested seat if
-   * it is free, or the first free one going South, North, East, West; with all four
-   * taken, the newcomer watches.
+   * a robot has it, or the first such seat going South, North, East, West; with all
+   * four taken, the newcomer watches. Someone who joins during a deal watches it and
+   * sits down when the next deal starts, so nobody joins halfway through a hand.
    */
-  join(rawName: string, wanted?: Seat, token?: string): { token: string; seat: Seat | null } {
+  join(rawName: string, wanted?: Seat, token?: string): { token: string; seat: Seat | null; pending?: Seat } {
     if (token) {
       const seat = this.seatOf(token);
       if (seat !== undefined) {
@@ -172,18 +182,70 @@ export class Table {
           player.name = name;
           this.changed();
         }
-        return { token, seat };
+        return player.pending ? { token, seat, pending: player.pending } : { token, seat };
       }
     }
     const name = cleanName(rawName) || "Guest";
-    const player: Player = { token: newToken(), name, links: 0, awaySince: this.clock.now() };
+    const player: Player = { token: newToken(), name, links: 0, awaySince: this.clock.now(), pending: null, pendingAt: 0 };
     const order: Seat[] = wanted ? [wanted, "S", "N", "E", "W"] : ["S", "N", "E", "W"];
-    const seat = order.find((candidate) => !this.seats[candidate]) ?? null;
-    if (seat) this.seats[seat] = player;
-    else this.watchers.set(player.token, player);
-    this.changed(seat ? `${name} sits ${seat}` : `${name} is watching`);
+    const seat = order.find((candidate) => !this.seats[candidate] && !this.claimant(candidate)) ?? null;
+    if (seat && seatsCanMove(this.phase)) {
+      this.seats[seat] = player;
+      this.changed(`${name} sits ${seat}`);
+      this.step();
+      return { token: player.token, seat };
+    }
+    this.watchers.set(player.token, player);
+    if (seat) {
+      player.pending = seat;
+      player.pendingAt = ++this.picks;
+    }
+    this.changed(seat ? `${name} sits ${seat} from the next deal` : `${name} is watching`);
     this.step();
-    return { token: player.token, seat };
+    return seat ? { token: player.token, seat: null, pending: seat } : { token: player.token, seat: null };
+  }
+
+  /** The player waiting to take this seat at the next deal, if any. */
+  private claimant(seat: Seat): Player | undefined {
+    for (const player of this.everyone()) if (player.pending === seat) return player;
+    return undefined;
+  }
+
+  private everyone(): Player[] {
+    const seated = SEATS.map((seat) => this.seats[seat]).filter((player): player is Player => !!player);
+    return [...seated, ...this.watchers.values()];
+  }
+
+  /** Put a player in an empty seat, from their old seat or from watching. */
+  private place(player: Player, seat: Seat): void {
+    const from = this.seatOf(player.token);
+    if (from) this.seats[from] = null;
+    else this.watchers.delete(player.token);
+    this.seats[seat] = player;
+    player.pending = null;
+    this.dropOffers(from ?? null, seat);
+  }
+
+  private dropOffers(...seats: (Seat | null)[]): void {
+    this.offers = this.offers.filter((offer) => !seats.includes(offer.from) && !seats.includes(offer.to));
+  }
+
+  /** Between deals: everyone who picked a seat during the deal takes it, first come first served. */
+  private settleSeats(): string | null {
+    const waiting = this.everyone()
+      .filter((player) => player.pending)
+      .sort((a, b) => a.pendingAt - b.pendingAt);
+    const notes: string[] = [];
+    for (const player of waiting) {
+      const seat = player.pending!;
+      if (this.seats[seat]) {
+        player.pending = null;
+        continue;
+      }
+      this.place(player, seat);
+      notes.push(`${player.name} sits ${seat}`);
+    }
+    return notes.length ? notes.join(", ") : null;
   }
 
   /**
@@ -223,6 +285,10 @@ export class Table {
     switch (action.type) {
       case "sit":
         return this.sit(token, action.seat);
+      case "swap":
+        return this.askSwap(token, action.seat);
+      case "swap-answer":
+        return this.answerSwap(token, action.seat, action.accept);
       case "leave":
         return this.leave(token);
       default:
@@ -247,8 +313,10 @@ export class Table {
         if (!this.rubber || this.rubber.rubberOver || this.phase === "lobby") return { ok: false, error: "not now" };
         this.ticket += 1;
         this.rubber = abandonRubber(this.rubber);
+        const ender = this.seats[seat]!.name;
         this.phase = "done";
-        this.changed(`${this.seats[seat]!.name} ended the rubber`);
+        this.settleSeats();
+        this.changed(`${ender} ended the rubber`);
         return { ok: true };
       case "call":
         return this.humanCall(seat, action.call);
@@ -259,15 +327,71 @@ export class Table {
     }
   }
 
+  /**
+   * Move to a seat a robot has. Between deals the move is at once; during a deal the
+   * seat is saved and taken when the next deal starts. Picking your own seat again
+   * forgets a saved one.
+   */
   private sit(token: string, seat: Seat): ActResult {
     if (!SEATS.includes(seat)) return { ok: false, error: "no such seat" };
-    if (this.seats[seat]) return { ok: false, error: "that seat is taken" };
     const from = this.seatOf(token);
     const player = this.playerOf(token)!;
-    if (from) this.seats[from] = null;
-    else this.watchers.delete(token);
-    this.seats[seat] = player;
+    if (from === seat) {
+      if (player.pending) {
+        player.pending = null;
+        this.changed(`${player.name} stays ${seat}`);
+      }
+      return { ok: true };
+    }
+    if (this.seats[seat]) return { ok: false, error: "that seat is taken" };
+    if (!seatsCanMove(this.phase)) {
+      const claim = this.claimant(seat);
+      if (claim && claim !== player) return { ok: false, error: "someone else picked that seat for the next deal" };
+      player.pending = seat;
+      player.pendingAt = ++this.picks;
+      this.changed(`${player.name} sits ${seat} from the next deal`);
+      return { ok: true };
+    }
+    this.place(player, seat);
     this.changed(`${player.name} sits ${seat}`);
+    this.step();
+    return { ok: true };
+  }
+
+  /** Between deals, ask the player in another seat to change seats. */
+  private askSwap(token: string, seat: Seat): ActResult {
+    const from = this.seatOf(token);
+    if (!from) return { ok: false, error: "not seated" };
+    if (!seatsCanMove(this.phase)) return { ok: false, error: "seats change between deals" };
+    const other = this.seats[seat];
+    if (seat === from || !other) return { ok: false, error: "nobody to change with" };
+    this.offers = this.offers.filter((offer) => offer.from !== from);
+    this.offers.push({ from, to: seat });
+    this.changed(`${this.seats[from]!.name} asks ${other.name} to change seats`);
+    return { ok: true };
+  }
+
+  /** Accept or turn down a request to change seats; the one who asked can take it back. */
+  private answerSwap(token: string, seat: Seat, accept: boolean): ActResult {
+    const me = this.seatOf(token);
+    if (!me) return { ok: false, error: "not seated" };
+    const offer = this.offers.find((entry) => (entry.from === seat && entry.to === me) || (entry.from === me && entry.to === seat));
+    if (!offer) return { ok: false, error: "no such request" };
+    if (!accept) {
+      this.offers = this.offers.filter((entry) => entry !== offer);
+      this.changed();
+      return { ok: true };
+    }
+    if (offer.to !== me) return { ok: false, error: "only the other player can accept" };
+    if (!seatsCanMove(this.phase)) return { ok: false, error: "seats change between deals" };
+    const asker = this.seats[offer.from]!;
+    const answerer = this.seats[offer.to]!;
+    this.seats[offer.from] = answerer;
+    this.seats[offer.to] = asker;
+    asker.pending = null;
+    answerer.pending = null;
+    this.dropOffers(offer.from, offer.to);
+    this.changed(`${asker.name} and ${answerer.name} changed seats`);
     this.step();
     return { ok: true };
   }
@@ -278,7 +402,9 @@ export class Table {
     if (!from) return { ok: false, error: "not seated" };
     const player = this.seats[from]!;
     this.seats[from] = null;
+    player.pending = null;
     this.watchers.set(token, player);
+    this.dropOffers(from);
     this.changed(`${player.name} left ${from}; a robot plays it`);
     this.step();
     return { ok: true };
@@ -294,6 +420,8 @@ export class Table {
   private startDeal(): void {
     if (!this.rubber || this.rubber.rubberOver) return;
     this.ticket += 1;
+    const seated = this.settleSeats();
+    this.offers = [];
     this.vulAtDeal = vulnerability(this.rubber);
     this.hands = dealHands(shuffle(createDeck(), this.seed + this.rubber.dealNumber * 997), this.rubber.dealer);
     this.auction = createAuction(this.rubber.dealer);
@@ -301,7 +429,7 @@ export class Table {
     this.score = null;
     this.whys = emptyWhyLog();
     this.phase = "shuffle";
-    this.changed();
+    this.changed(seated);
     this.wait(this.pacing.shuffleMs, () => {
       this.phase = "bid";
       this.changed();
@@ -503,7 +631,7 @@ export class Table {
       game: this.rubber.nsGames + this.rubber.ewGames > games,
     });
     this.phase = this.rubber.rubberOver ? "done" : "result";
-    this.changed();
+    this.changed(this.settleSeats());
   }
 
   /** Which hands a seat may look at now. */
@@ -524,12 +652,13 @@ export class Table {
         name: player ? player.name : null,
         away: !!player && this.isAway(player),
         covered: this.covered(seat),
+        next: this.claimant(seat)?.name ?? null,
       };
     });
   }
 
-  /** Everything the holder of this seat may see, and nothing more. */
-  viewFor(viewer: Seat | null): TableView {
+  /** Everything the holder of this seat may see, and nothing more. The token, when given, adds the viewer's saved seat. */
+  viewFor(viewer: Seat | null, token?: string): TableView {
     const open = this.openHands(viewer);
     const mask = (hands: Record<Seat, Card[]>): Record<Seat, Card[]> => {
       const out = {} as Record<Seat, Card[]>;
@@ -551,6 +680,8 @@ export class Table {
       vulAtDeal: this.vulAtDeal,
       whys: { calls: Array.from(this.whys.calls, (why) => why ?? null), cards: Array.from(this.whys.cards, (why) => why ?? null) },
       notice: this.notice,
+      pending: token ? (this.playerOf(token)?.pending ?? null) : null,
+      offers: this.offers.map((offer) => ({ ...offer })),
     };
   }
 }
@@ -591,6 +722,10 @@ export function parseAction(raw: unknown): TableAction | null {
       return { type: action.type };
     case "sit":
       return isSeat(action.seat) ? { type: "sit", seat: action.seat } : null;
+    case "swap":
+      return isSeat(action.seat) ? { type: "swap", seat: action.seat } : null;
+    case "swap-answer":
+      return isSeat(action.seat) && typeof action.accept === "boolean" ? { type: "swap-answer", seat: action.seat, accept: action.accept } : null;
     case "call":
       return isCall(action.call) ? { type: "call", call: action.call } : null;
     case "card":

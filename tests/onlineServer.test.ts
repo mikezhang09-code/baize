@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isLegalCall, legalCalls, turnOf } from "../src/engine/auction";
 import { legalPlays } from "../src/engine/play";
 import { SEATS, type Seat } from "../src/engine/types";
-import { isHidden, type JoinReply, type TableAction, type TableView } from "../src/online/protocol";
+import { isHidden, type JoinReply, type SeatsPeek, type TableAction, type TableView } from "../src/online/protocol";
 import { createApp, type App } from "../server/app";
 
 const FAST = { shuffleMs: 5, callMs: 5, cardMs: 5, trickMs: 5, graceMs: 30_000 };
@@ -170,6 +170,25 @@ describe("game server", () => {
     await mike.close();
     await ann.close();
   }, 90_000);
+
+  it("tells a page who sits where before it joins, and seats a friend where they pick", async () => {
+    const made = await post<JoinReply>("/api/tables", { name: "Mike", seat: "S" });
+    const peek = (await (await fetch(`${base}/api/tables/${made.body.id}/seats`)).json()) as SeatsPeek;
+    expect(peek.phase).toBe("lobby");
+    expect(peek.seats.map((s) => s.name)).toEqual([null, null, "Mike", null]);
+    expect(JSON.stringify(peek)).not.toContain(made.body.token);
+    const ann = await post<JoinReply>(`/api/tables/${made.body.id}/join`, { name: "Ann", seat: "N" });
+    expect(ann.body.seat).toBe("N");
+    expect((await fetch(`${base}/api/tables/nosuch/seats`)).status).toBe(404);
+    // Once a deal is on, a newcomer's seat waits for the next deal.
+    await post(`/api/tables/${made.body.id}/action`, { token: made.body.token, action: { type: "start" } });
+    const bo = await post<JoinReply>(`/api/tables/${made.body.id}/join`, { name: "Bo", seat: "E" });
+    expect(bo.body.seat).toBeNull();
+    expect(bo.body.pending).toBe("E");
+    const view = (await (await fetch(`${base}/api/tables/${made.body.id}/view?token=${bo.body.token}`)).json()) as TableView;
+    expect(view.you).toBeNull();
+    expect(view.pending).toBe("E");
+  });
 
   it("keeps a stream alive with pings and takes a player back after a dropped connection", async () => {
     const made = await post<JoinReply>("/api/tables", { name: "Mike" });

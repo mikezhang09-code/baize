@@ -16,6 +16,19 @@ export interface SeatInfo {
   away: boolean;
   /** A robot is playing for an away player until they come back. */
   covered: boolean;
+  /** Someone who picked this seat during a deal and sits here when the next deal starts. */
+  next?: string | null;
+}
+
+/** One player asking another to change seats with them, between deals. */
+export interface SeatOffer {
+  from: Seat;
+  to: Seat;
+}
+
+/** Players change seats only between deals, so nobody sees two hands of one deal. */
+export function seatsCanMove(phase: OnlinePhase): boolean {
+  return phase === "lobby" || phase === "result" || phase === "done";
 }
 
 export interface OnlineHistoryRow {
@@ -55,6 +68,17 @@ export interface TableView {
   whys?: WhyLog | null;
   /** Shown to everyone for a few seconds, such as a player joining or leaving. */
   notice: string | null;
+  /** The seat this viewer picked during a deal, to take when the next deal starts. */
+  pending?: Seat | null;
+  /** Open requests to change seats. */
+  offers?: SeatOffer[];
+}
+
+/** Who sits where, for the page that is about to join, before it has a seat. */
+export interface SeatsPeek {
+  id: string;
+  phase: OnlinePhase;
+  seats: SeatInfo[];
 }
 
 export type TableAction =
@@ -65,6 +89,8 @@ export type TableAction =
   | { type: "new" }
   | { type: "end" }
   | { type: "sit"; seat: Seat }
+  | { type: "swap"; seat: Seat }
+  | { type: "swap-answer"; seat: Seat; accept: boolean }
   | { type: "leave" };
 
 export interface JoinRequest {
@@ -78,6 +104,8 @@ export interface JoinReply {
   id: string;
   token: string;
   seat: Seat | null;
+  /** Joined during a deal: the seat saved for when the next deal starts. */
+  pending?: Seat | null;
 }
 
 /** A card the viewer may not see. Only the number of such cards matters. */

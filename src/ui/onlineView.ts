@@ -1,7 +1,7 @@
 import type { Seat } from "../engine/types";
 import { SEATS } from "../engine/types";
 import { shareUrl } from "../online/client";
-import type { SeatInfo } from "../online/protocol";
+import { seatsCanMove, type SeatInfo, type TableView } from "../online/protocol";
 import { turnFor } from "../online/rotate";
 import { copy, fill, type Lang } from "./i18n";
 import type { Model } from "./model";
@@ -60,19 +60,136 @@ export function onlineHeaderNote(model: Model): string {
   if (online.status === "polling") return text.polling;
   if (online.status === "connecting") return text.connecting;
   if (online.view?.notice) return online.view.notice;
-  if (online.view && online.view.you === null) return text.watching;
+  if (online.view?.pending) return fill(text.movingTo, { seat: compassName(model.lang, online.view.pending) });
+  if (online.view && online.view.you === null) return online.view.seats.some((info) => !info.name) ? text.watchingFree : text.watching;
   return "";
 }
 
+function partnerOf(seat: Seat): Seat {
+  return ({ N: "S", S: "N", E: "W", W: "E" } as const)[seat];
+}
+
+function seatButton(action: string, seat: Seat, label: string, extra = "", primary = false): string {
+  return `<button type="button"${primary ? ' class="primary"' : ""} data-action="${action}" data-seat="${seat}"${extra}>${esc(label)}</button>`;
+}
+
+/** One seat at the table: who has it and what this player can do about it. */
 function seatRow(model: Model, info: SeatInfo): string {
   const text = copy(model.lang);
+  const online = model.online!;
+  const view = online.view!;
+  const you = view.you;
+  const mine = info.seat === you;
+  const movable = seatsCanMove(view.phase);
+  const pending = view.pending ?? null;
+  let who = info.name ? (mine ? `${info.name} · ${text.you}` : info.away ? fill(text.away, { name: info.name }) : info.name) : text.robot;
+  if (info.next && pending !== info.seat) who += ` · ${fill(text.nextHere, { name: info.next })}`;
+  const partner = you && !mine && partnerOf(you) === info.seat ? `<em class="seat-tag">${esc(text.partnerTag)}</em>` : "";
+  let action = "";
+  if (online.token) {
+    if (mine) {
+      if (pending) action = seatButton("online-sit", info.seat, text.stayHere);
+    } else if (!info.name) {
+      if (movable) action = seatButton("online-sit", info.seat, text.sitHere);
+      else if (pending === info.seat) action = `<button type="button" class="picked" disabled>${esc(text.picked)}</button>`;
+      else if (!info.next) action = seatButton("online-sit", info.seat, text.sitNextDeal);
+    } else if (you && movable) {
+      const asked = (view.offers ?? []).some((offer) => offer.from === you && offer.to === info.seat);
+      action = asked
+        ? seatButton("online-swap-answer", info.seat, text.takeBack, ' data-accept="0"')
+        : seatButton("online-swap", info.seat, text.askSwap);
+    }
+  }
+  const classes = ["lobby-seat", mine ? "mine" : "", info.name ? "" : "robot", pending === info.seat ? "picked" : ""].filter(Boolean).join(" ");
+  return `<li class="${classes}"><b>${esc(compassName(model.lang, info.seat))}</b><span>${esc(who)}${partner}</span>${action}</li>`;
+}
+
+/** Requests to change seats that involve this player, with their answers. */
+function offerLines(model: Model): string {
+  const text = copy(model.lang);
   const view = model.online!.view!;
-  const mine = info.seat === view.you;
-  const who = info.name ? (mine ? `${info.name} · ${text.you}` : info.away ? fill(text.away, { name: info.name }) : info.name) : text.robot;
-  const action = !info.name && model.online!.token
-    ? `<button type="button" data-action="online-sit" data-seat="${info.seat}">${esc(text.sitHere)}</button>`
-    : "";
-  return `<li class="lobby-seat${mine ? " mine" : ""}${info.name ? "" : " robot"}"><b>${esc(compassName(model.lang, info.seat))}</b><span>${esc(who)}</span>${action}</li>`;
+  const you = view.you;
+  if (!you) return "";
+  const nameAt = (seat: Seat) => view.seats.find((info) => info.seat === seat)?.name ?? text.robot;
+  return (view.offers ?? [])
+    .map((offer) => {
+      if (offer.to === you) {
+        return `<div class="seat-offer"><p>${esc(fill(text.swapAsk, { name: nameAt(offer.from), seat: compassName(model.lang, offer.from) }))}</p>
+          <div class="seat-offer-actions">${seatButton("online-swap-answer", offer.from, text.acceptSwap, ' data-accept="1"', true)}${seatButton("online-swap-answer", offer.from, text.declineSwap, ' data-accept="0"')}</div></div>`;
+      }
+      if (offer.from === you) {
+        return `<div class="seat-offer"><p>${esc(fill(text.swapWaiting, { name: nameAt(offer.to) }))}</p></div>`;
+      }
+      return "";
+    })
+    .join("");
+}
+
+/** The four seats, the requests to change seats, and a line on when moves happen. */
+function seatChooser(model: Model): string {
+  const text = copy(model.lang);
+  const view = model.online!.view!;
+  const help = seatsCanMove(view.phase) ? text.seatsHelpBetween : text.seatsHelpDeal;
+  const moving = view.pending ? `<p class="online-status">${esc(fill(text.movingTo, { seat: compassName(model.lang, view.pending) }))}</p>` : "";
+  return `${offerLines(model)}
+    <ul class="lobby-seats">${SEATS.map((seat) => seatRow(model, view.seats.find((info) => info.seat === seat)!)).join("")}</ul>
+    <p class="field-help">${esc(help)}</p>${moving}`;
+}
+
+/** True when someone has asked this player to change seats and is waiting for an answer. */
+export function swapAskedOfMe(view: TableView | null | undefined): boolean {
+  return !!view && view.you !== null && (view.offers ?? []).some((offer) => offer.to === view.you);
+}
+
+/** At the table: the seats sheet, to move, swap, or give a seat back to a robot. */
+export function seatsOverlay(model: Model): string {
+  const online = model.online;
+  const view = online?.view;
+  if (!online?.seatsOpen || !view || view.phase === "lobby") return "";
+  const text = copy(model.lang);
+  return `<div class="overlay"><article class="sheet coach-sheet seats-sheet">
+    <p class="eyebrow">${esc(fill(text.tableLine, { id: view.id }))}</p>
+    <h2>${esc(text.seatsTitle)}</h2>
+    ${seatChooser(model)}
+    ${online.error ? `<p class="online-error">${esc(online.error)}</p>` : ""}
+    <div class="sheet-actions">
+      <button type="button" class="primary" data-action="online-seats-close">${esc(text.closeSeats)}</button>
+      ${view.you ? `<button type="button" data-action="online-leave">${esc(text.leaveSeat)}</button>` : ""}
+    </div>
+  </article></div>`;
+}
+
+/** Before joining: the four seats as the server last told them, to pick a free one. */
+function joinPicker(model: Model): string {
+  const online = model.online!;
+  const peek = online.peek;
+  if (!peek) return "";
+  const text = copy(model.lang);
+  const rows = SEATS.map((seat) => {
+    const info = peek.seats.find((entry) => entry.seat === seat)!;
+    const free = !info.name && !info.next;
+    const picked = free && online.pick === seat;
+    const who = info.name ?? (info.next ? fill(text.nextHere, { name: info.next }) : text.robot);
+    const action = free
+      ? picked
+        ? `<button type="button" class="picked" data-action="online-pick" data-seat="${seat}" aria-pressed="true">${esc(text.picked)}</button>`
+        : seatButton("online-pick", seat, text.pickSeat)
+      : "";
+    return `<li class="lobby-seat${info.name ? "" : " robot"}${picked ? " picked" : ""}"><b>${esc(compassName(model.lang, seat))}</b><span>${esc(who)}</span>${action}</li>`;
+  }).join("");
+  const anyFree = peek.seats.some((info) => !info.name && !info.next);
+  const note = !anyFree ? text.joinFull : !seatsCanMove(peek.phase) ? text.joinMidDeal : "";
+  return `<ul class="lobby-seats">${rows}</ul>${note ? `<p class="field-help">${esc(note)}</p>` : ""}`;
+}
+
+/** The join button's words: the seat picked, or watching when no seat is free. */
+function joinLabel(model: Model): string {
+  const online = model.online!;
+  const text = copy(model.lang);
+  const peek = online.peek;
+  if (!peek) return text.joinTable;
+  if (!peek.seats.some((info) => !info.name && !info.next)) return text.joinWatch;
+  return online.pick ? fill(text.joinAs, { seat: compassName(model.lang, online.pick) }) : text.joinTable;
 }
 
 /** Before the first deal: the link to send, the four seats, and the button that deals. */
@@ -95,9 +212,10 @@ export function lobbyPage(model: Model): string {
       <h1>Baize</h1>
       <p class="lede">${esc(text.joinHelp)}</p>
       <label>${esc(text.nickname)} <input id="online-name" maxlength="20" autocomplete="nickname" value="${esc(online.name)}" /></label>
+      ${joinPicker(model)}
       ${statusLine(model)}
       <div class="intro-actions">
-        <button type="button" class="primary" data-action="online-join" ${online.busy ? "disabled" : ""}>${esc(text.joinTable)}</button>
+        <button type="button" class="primary" data-action="online-join" ${online.busy ? "disabled" : ""}>${esc(joinLabel(model))}</button>
         <button type="button" data-action="online-solo">${esc(text.backToSolo)}</button>
       </div>
     </div></div>`;
@@ -110,8 +228,8 @@ export function lobbyPage(model: Model): string {
     <h1>Baize</h1>
     <label>${esc(text.tableLink)} <input id="online-link" readonly value="${esc(link)}" /></label>
     <div class="intro-actions"><button type="button" data-action="online-copy">${esc(online.copied ? text.copied : text.copyLink)}</button></div>
-    <ul class="lobby-seats">${SEATS.map((seat) => seatRow(model, view.seats.find((info) => info.seat === seat)!)).join("")}</ul>
-    <p class="lede">${esc(seated ? text.lobbyHelp : text.watching)}</p>
+    ${seatChooser(model)}
+    <p class="lede">${esc(seated || view.seats.some((info) => !info.name) ? text.lobbyHelp : text.watching)}</p>
     ${statusLine(model)}
     <div class="intro-actions">
       ${seated ? `<button type="button" class="primary" data-action="online-start">${esc(text.startRubber)}</button>` : ""}

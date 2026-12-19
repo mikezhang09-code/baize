@@ -14,7 +14,7 @@ import type { Model } from "./model";
 import { playbookOverlay } from "./playbook";
 import { tutorialOverlay } from "./tutorial";
 import { turnFor, type Turn } from "../online/rotate";
-import { friendsOverlay, lobbyPage, occupantLabel, onlineHeaderNote, tableShareUrl } from "./onlineView";
+import { friendsOverlay, lobbyPage, occupantLabel, onlineHeaderNote, seatsOverlay, tableShareUrl } from "./onlineView";
 
 /**
  * At a table shared online the view is turned so the player sits at the bottom. While
@@ -777,7 +777,7 @@ function resultOverlay(model: Model): string {
     ${honorLine(model)}
     <p class="running">${esc(fill(text.rubberTotal, { ns: total.NS, ew: total.EW }))}</p>
     ${diagram(model)}
-    <div class="sheet-actions">${rubberNote}${model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}${model.score && model.archive.length && !model.online ? `<button type="button" data-action="replay-latest">${esc(text.replayThis)}</button>` : ""}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
+    <div class="sheet-actions">${rubberNote}${model.online ? `<button type="button" data-action="online-seats-open">${esc(text.changeSeat)}</button>` : ""}${model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}${model.score && model.archive.length && !model.online ? `<button type="button" data-action="replay-latest">${esc(text.replayThis)}</button>` : ""}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
   </div></div>`;
 }
 
@@ -841,7 +841,9 @@ export function renderApp(model: Model): string {
         ? rulesOverlay(model.lang)
         : model.convention
           ? agreementOverlay(model.lang)
-          : resultOverlay(model);
+          : model.online?.seatsOpen
+            ? seatsOverlay(model)
+            : resultOverlay(model);
   if (online && (!online.view || online.view.phase === "lobby" || !model.rubber || !model.hands || !model.auction)) {
     return `${lobbyPage(model)}${overlays}`;
   }
@@ -866,6 +868,7 @@ export function renderApp(model: Model): string {
         ${model.phase === "result" && !practising ? `<button type="button" data-action="next">${esc(text.nextDeal)}</button>` : ""}
         ${(model.phase === "result" || model.phase === "done") && !model.sheetOpen ? `<button type="button" data-action="show-result">${esc(text.showResult)}</button>` : ""}
         ${(model.phase === "result" || model.phase === "done") && model.score && !practising ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}
+        ${online ? `<button type="button" data-action="online-seats-open">${esc(text.seatsButton)}</button>` : ""}
         ${online ? `<button type="button" data-action="online-copy" title="${esc(tableShareUrl(model))}">${esc(online.copied ? text.copied : text.invite)}</button>` : `<button type="button" data-action="open-archive">${esc(text.pastDeals)}</button>`}
         <button type="button" data-action="open-tutorial">${esc(text.tutorial)}</button>
         <button type="button" data-action="open-play-lesson">${esc(text.playLesson)}</button>

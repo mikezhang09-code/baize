@@ -1,5 +1,5 @@
 import type { Seat } from "../engine/types";
-import type { JoinReply, TableAction, TableView } from "./protocol";
+import type { JoinReply, SeatsPeek, TableAction, TableView } from "./protocol";
 import { DEFAULT_SERVER } from "./config";
 
 /** Where a table link points: the game server and the table on it. */
@@ -211,6 +211,11 @@ export function joinTable(link: TableLink, name: string, token?: string | null, 
   return withWake(() => post<JoinReply>(`${link.server}/api/tables/${link.table}/join`, { name, token: token ?? undefined, seat }), onPause, {
     retryNoAnswer: Boolean(token),
   });
+}
+
+/** Who sits where at a table, to offer the free seats before joining. Waits while the server wakes. */
+export function peekSeats(link: TableLink, onPause: (pause: ServerPause) => void = () => {}): Promise<SeatsPeek> {
+  return withWake(() => request<SeatsPeek>(`${link.server}/api/tables/${link.table}/seats`), onPause);
 }
 
 /** What went wrong with an action: the server's refusal, or the server pausing. */

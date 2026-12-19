@@ -19,10 +19,10 @@ import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
 import { parseWhyLog } from "./why";
-import { cleanServer, createTable, ServerError, type ServerPause, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
+import { cleanServer, createTable, peekSeats, ServerError, type ServerPause, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
 import type { TableAction, TableView } from "../online/protocol";
 import { toScreen } from "../online/rotate";
-import { tableShareUrl } from "./onlineView";
+import { swapAskedOfMe, tableShareUrl } from "./onlineView";
 import { AiError, askAi, callPrompt, decisionStamp, keyOf, listModels, loadModelList, modelOf, playPrompt, providerOf, saveAiSettings, saveModelList, type ProviderId } from "./coach";
 
 /**
@@ -1247,10 +1247,40 @@ function onlineAction(action: string | undefined, target: HTMLElement): boolean 
       void joinFromForm();
       return true;
     case "online-sit": {
-      const seat = target.dataset.seat;
-      if (seat === "N" || seat === "E" || seat === "S" || seat === "W") void act({ type: "sit", seat });
+      const seat = seatFrom(target);
+      if (seat) void act({ type: "sit", seat });
       return true;
     }
+    case "online-pick": {
+      const seat = seatFrom(target);
+      if (seat) {
+        online.pick = seat;
+        paint();
+      }
+      return true;
+    }
+    case "online-swap": {
+      const seat = seatFrom(target);
+      if (seat) void act({ type: "swap", seat });
+      return true;
+    }
+    case "online-swap-answer": {
+      const seat = seatFrom(target);
+      if (seat) void act({ type: "swap-answer", seat, accept: target.dataset.accept === "1" });
+      return true;
+    }
+    case "online-leave":
+      void act({ type: "leave" });
+      return true;
+    case "online-seats-open":
+      online.seatsOpen = true;
+      online.error = null;
+      paint();
+      return true;
+    case "online-seats-close":
+      online.seatsOpen = false;
+      paint();
+      return true;
     case "online-start":
       tableAudio.unlock();
       void act({ type: "start" });
@@ -1292,11 +1322,46 @@ function onlineAction(action: string | undefined, target: HTMLElement): boolean 
   }
 }
 
+function seatFrom(target: HTMLElement): Seat | null {
+  const seat = target.dataset.seat;
+  return seat === "N" || seat === "E" || seat === "S" || seat === "W" ? seat : null;
+}
+
 function enterOnline(link: TableLink, token: string | null): void {
   model.online = { link, token, view: null, status: "connecting", name: savedName(), error: null, busy: false };
   model.phase = "intro";
   paint();
   if (token) void claimSeat(link, model.online.name, token);
+  else void loadSeats();
+}
+
+/** Before joining, read who sits where so the page can offer the free seats. */
+async function loadSeats(): Promise<void> {
+  const online = model.online;
+  if (!online) return;
+  try {
+    const peek = await peekSeats(online.link, (pause) => {
+      if (model.online !== online || online.pause === pause) return;
+      online.pause = pause;
+      paint();
+    });
+    if (model.online !== online || online.token) return;
+    online.pause = null;
+    online.peek = peek;
+    const free = (["S", "N", "E", "W"] as Seat[]).filter((seat) => {
+      const info = peek.seats.find((entry) => entry.seat === seat);
+      return info && !info.name && !info.next;
+    });
+    if (!online.pick || !free.includes(online.pick)) online.pick = free[0] ?? null;
+    paint();
+  } catch (error) {
+    if (model.online !== online || online.token) return;
+    online.pause = null;
+    // Without the seats the page still joins, at the first free seat.
+    const message = error instanceof Error ? error.message : String(error);
+    if (message === "no such table") online.error = onlineText().tableGone;
+    paint();
+  }
 }
 
 /** Sit at the table: with a token, take the same seat back. */
@@ -1307,7 +1372,7 @@ async function claimSeat(link: TableLink, name: string, token: string | null): P
   online.error = null;
   paint();
   try {
-    const reply = await joinTable(link, name, token, undefined, (pause) => {
+    const reply = await joinTable(link, name, token, token ? undefined : (online.pick ?? undefined), (pause) => {
       if (model.online !== online || online.pause === pause) return;
       online.pause = pause;
       paint();
@@ -1417,6 +1482,8 @@ function applyView(view: TableView): void {
   const before = online.view;
   online.view = view;
   online.error = null;
+  // Someone asked to change seats with this player: show the seats so they can answer.
+  if (view.phase !== "lobby" && swapAskedOfMe(view) && !swapAskedOfMe(before)) online.seatsOpen = true;
   if (view.phase === "lobby") {
     model.phase = "intro";
     if (!model.coachSettings) paint();
@@ -1444,6 +1511,7 @@ function applyView(view: TableView): void {
     model.confirmEnd = false;
     model.bidLevel = null;
     model.whyOpen = null;
+    online.seatsOpen = false;
     forgetAdvice();
   }
   const calls = view.auction?.calls.length ?? 0;

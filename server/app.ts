@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
-import { cleanName, type JoinReply } from "../src/online/protocol";
+import { cleanName, type JoinReply, type SeatsPeek } from "../src/online/protocol";
 import { isSeat, newToken, parseAction, realClock, Table, TABLE_PACING, type Clock, type Pacing } from "./table";
 
 export interface AppOptions {
@@ -100,6 +100,7 @@ export interface App {
  *   POST /api/tables                {name, seat?}        create a table and sit at it
  *   POST /api/tables/:id/join       {name, seat?, token?} sit, or take your seat back
  *   POST /api/tables/:id/action     {token, action}
+ *   GET  /api/tables/:id/seats                           who sits where, before joining
  *   GET  /api/tables/:id/view?token=                     one view, for pages that poll
  *   GET  /api/tables/:id/events?token=                   event stream of views
  *   GET  /api/health
@@ -142,7 +143,7 @@ export function createApp(options: AppOptions = {}): App {
     let sent = -1;
     const push = () => {
       if (res.writableEnded) return;
-      const view = table.viewFor(table.seatOf(token) ?? null);
+      const view = table.viewFor(table.seatOf(token) ?? null, token);
       if (view.version === sent) return;
       sent = view.version;
       res.write(`event: view\ndata: ${JSON.stringify(view)}\n\n`);
@@ -232,8 +233,14 @@ export function createApp(options: AppOptions = {}): App {
       const body = (await readBody(req)) as Record<string, unknown>;
       const token = typeof body.token === "string" ? body.token : undefined;
       const joined = table.join(cleanName(body.name), isSeat(body.seat) ? body.seat : undefined, token);
-      const reply: JoinReply = { id: table.id, token: joined.token, seat: joined.seat };
+      const reply: JoinReply = { id: table.id, token: joined.token, seat: joined.seat, ...(joined.pending ? { pending: joined.pending } : {}) };
       sendJson(res, 200, reply);
+      return;
+    }
+    if (verb === "seats" && method === "GET") {
+      // Who sits where, so a page can offer the free seats before it joins. Names only.
+      const peek: SeatsPeek = { id: table.id, phase: table.phase, seats: table.seatInfo() };
+      sendJson(res, 200, peek);
       return;
     }
     if (verb === "action" && method === "POST") {
@@ -256,7 +263,7 @@ export function createApp(options: AppOptions = {}): App {
     }
     if (verb === "view" && method === "GET") {
       table.touch(token);
-      sendJson(res, 200, table.viewFor(seat));
+      sendJson(res, 200, table.viewFor(seat, token));
       return;
     }
     if (verb === "events" && method === "GET") {

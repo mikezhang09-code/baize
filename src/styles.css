@@ -961,3 +961,43 @@ td.why-tap { padding-right: 12px; }
   color: var(--ivory);
 }
 .friends-sheet .sheet-actions button.primary { background: var(--ink); color: var(--paper); }
+
+/* Choosing a seat: on the join page, in the lobby, and in the seats sheet at the table. */
+.lobby-seat span { min-width: 0; overflow-wrap: anywhere; }
+.lobby-seat .seat-tag { display: inline-block; margin-left: 8px; font-size: 13px; font-style: normal; color: var(--gold); }
+.lobby-seat.picked { border-color: var(--gold); background: rgba(230, 195, 106, 0.14); }
+.lobby-seat button.picked, .lobby-seat button.primary { background: var(--gold); color: var(--ink); border-color: var(--gold); }
+.lobby-seat button:disabled { opacity: 1; cursor: default; }
+.seat-offer {
+  max-width: 520px;
+  margin: 14px 0 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--gold);
+  background: rgba(230, 195, 106, 0.14);
+}
+.seat-offer p { margin: 0 0 8px; }
+.seat-offer p:last-child { margin: 0; }
+.seat-offer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.seat-offer-actions button {
+  border: 1px solid rgba(230, 195, 106, 0.6);
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: transparent;
+  color: inherit;
+}
+.seat-offer-actions button.primary { background: var(--gold); color: var(--ink); border-color: var(--gold); }
+.seats-sheet .lobby-seat { border-color: rgba(28, 23, 18, 0.18); background: rgba(28, 23, 18, 0.05); }
+.seats-sheet .lobby-seat b, .seats-sheet .lobby-seat .seat-tag { color: #8a6420; }
+.seats-sheet .lobby-seat.robot span { color: #6b5a48; }
+.seats-sheet .lobby-seat.mine, .seats-sheet .lobby-seat.picked { border-color: #b88a2e; }
+.seats-sheet .lobby-seat button, .seats-sheet .seat-offer-actions button { color: var(--ink); border-color: rgba(28, 23, 18, 0.35); }
+.seats-sheet .lobby-seat button.picked, .seats-sheet .seat-offer-actions button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.seats-sheet .seat-offer { border-color: #b88a2e; background: rgba(184, 138, 46, 0.12); }
+.seats-sheet .online-status { color: #6b5a48; }
+.seats-sheet .sheet-actions button.primary { background: var(--ink); color: var(--paper); }
+@media (max-width: 599px) {
+  .lobby-seat { grid-template-columns: 64px 1fr auto; gap: 8px; padding: 9px 10px; }
+  .lobby-seat button { padding: 8px 12px; min-height: 40px; }
+  .lobby-seat .seat-tag { display: block; margin: 2px 0 0; }
+}

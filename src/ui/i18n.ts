@@ -198,6 +198,30 @@ export interface Copy {
   serverMissing: string;
   tableGone: string;
   waitingFor: string;
+  seatsButton: string;
+  changeSeat: string;
+  seatsTitle: string;
+  seatsHelpBetween: string;
+  seatsHelpDeal: string;
+  pickSeat: string;
+  picked: string;
+  sitNextDeal: string;
+  stayHere: string;
+  askSwap: string;
+  takeBack: string;
+  acceptSwap: string;
+  declineSwap: string;
+  swapAsk: string;
+  swapWaiting: string;
+  nextHere: string;
+  movingTo: string;
+  partnerTag: string;
+  joinAs: string;
+  joinWatch: string;
+  joinMidDeal: string;
+  joinFull: string;
+  watchingFree: string;
+  closeSeats: string;
 }
 
 const EN: Copy = {
@@ -373,7 +397,7 @@ const EN: Copy = {
   nickname: "Your name at the table",
   createTable: "Make a table",
   joinTitle: "Join the table",
-  joinHelp: "Pick a name. You take the first free seat and can move before the first deal.",
+  joinHelp: "Pick a name and a seat. Robots play every seat nobody takes, and you can change seats between deals.",
   joinTable: "Take a seat",
   tableLink: "Send friends this link",
   copyLink: "Copy link",
@@ -398,6 +422,30 @@ const EN: Copy = {
   serverMissing: "Enter the game server's https address.",
   tableGone: "This table is no longer on the server. Make a new one.",
   waitingFor: "Waiting for {name}",
+  seatsButton: "Seats",
+  changeSeat: "Change seat",
+  seatsTitle: "Who sits where",
+  seatsHelpBetween: "Tap an empty seat to move there now, or ask a player to change seats with you.",
+  seatsHelpDeal: "Seats change between deals. Pick a robot's seat now and you move there when this deal ends.",
+  pickSeat: "Pick",
+  picked: "Picked",
+  sitNextDeal: "Sit here next",
+  stayHere: "Stay here",
+  askSwap: "Ask to swap",
+  takeBack: "Take back",
+  acceptSwap: "Accept",
+  declineSwap: "No thanks",
+  swapAsk: "{name} asks to change seats with you. You would sit {seat}.",
+  swapWaiting: "Waiting for {name} to answer your request to change seats.",
+  nextHere: "{name} sits here from the next deal",
+  movingTo: "You sit {seat} when this deal ends.",
+  partnerTag: "your partner",
+  joinAs: "Sit {seat}",
+  joinWatch: "Join and watch",
+  joinMidDeal: "A deal is being played. You watch it and sit down when the next deal starts.",
+  joinFull: "All four seats have players. You can join and watch.",
+  watchingFree: "You are watching. Open Seats to pick a seat.",
+  closeSeats: "Done",
 };
 
 const ZH: Copy = {
@@ -573,7 +621,7 @@ const ZH: Copy = {
   nickname: "你在桌上的名字",
   createTable: "开一张桌",
   joinTitle: "加入这张桌",
-  joinHelp: "起个名字。你会坐到第一个空位，发第一副牌前还可以换座。",
+  joinHelp: "起个名字，选个座位。没人坐的座位由机器人来打，每副牌之间都可以换座。",
   joinTable: "入座",
   tableLink: "把这个链接发给朋友",
   copyLink: "复制链接",
@@ -598,6 +646,30 @@ const ZH: Copy = {
   serverMissing: "请输入游戏服务器的 https 地址。",
   tableGone: "服务器上已经没有这张桌了，请重新开一张。",
   waitingFor: "等待 {name}",
+  seatsButton: "座位",
+  changeSeat: "换座位",
+  seatsTitle: "座位",
+  seatsHelpBetween: "点空位马上换过去，或者请别的玩家和你换座。",
+  seatsHelpDeal: "换座要等这副牌打完。现在选一个机器人的座位，这副牌结束后你就换过去。",
+  pickSeat: "选这里",
+  picked: "已选",
+  sitNextDeal: "下一副坐这",
+  stayHere: "留在这里",
+  askSwap: "请求换座",
+  takeBack: "撤回",
+  acceptSwap: "同意",
+  declineSwap: "不换",
+  swapAsk: "{name} 想和你换座，你会坐到{seat}。",
+  swapWaiting: "等 {name} 回复你的换座请求。",
+  nextHere: "{name} 从下一副起坐这里",
+  movingTo: "这副牌结束后你会坐到{seat}。",
+  partnerTag: "你的搭档",
+  joinAs: "坐{seat}",
+  joinWatch: "加入旁观",
+  joinMidDeal: "现在正在打一副牌。你先旁观，下一副开始时入座。",
+  joinFull: "四个座位都有人了，你可以加入旁观。",
+  watchingFree: "你在旁观。点“座位”选个位置。",
+  closeSeats: "好了",
 };
 
 const DICT: Record<Lang, Copy> = { en: EN, zh: ZH };

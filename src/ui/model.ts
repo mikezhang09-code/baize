@@ -4,7 +4,7 @@ import { loadArchive, type DealRecord } from "./archive";
 import { loadAiSettings, loadModelList, type Advice, type AiSettings, type Explanation } from "./coach";
 import type { Lang } from "./i18n";
 import type { LinkStatus, ServerPause, TableLink } from "../online/client";
-import type { TableView } from "../online/protocol";
+import type { SeatsPeek, TableView } from "../online/protocol";
 
 export type Phase = "intro" | "shuffle" | "bid" | "play" | "resolve" | "result" | "done";
 
@@ -56,6 +56,12 @@ export interface OnlineState {
   pause?: ServerPause | null;
   /** The table link was copied a moment ago. */
   copied?: boolean;
+  /** Who sits where, read before joining so the page can offer the free seats. */
+  peek?: SeatsPeek | null;
+  /** The seat picked on the join page. */
+  pick?: Seat | null;
+  /** The seats sheet is open at the table. */
+  seatsOpen?: boolean;
 }
 
 /** The "Play with friends" sheet on the first page, before a table exists. */
