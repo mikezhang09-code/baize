@@ -21,6 +21,7 @@ on:
     paths:
       - "server/**"
       - "src/**"
+      - "tests/**"
       - "index.html"
       - "package.json"
       - "package-lock.json"
