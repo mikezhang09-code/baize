@@ -271,6 +271,60 @@ button.primary { background: var(--gold); color: var(--ink); font-weight: 620; }
 .call-tile.xx { background: var(--redouble); color: white; }
 .call-tile.empty { background: transparent; color: rgba(246, 241, 228, 0.45); box-shadow: none; }
 
+/* A robot's call or card: tap it to see why. */
+.why-tap { cursor: pointer; }
+/* A trick slot is already placed absolutely; the badge sits against it as it is. */
+.why-tap:not(.slot) { position: relative; }
+.why-tap::after {
+  content: "?";
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--ink);
+  font: 700 10px/15px var(--sans);
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.slot.why-tap::after { top: -4px; right: -4px; }
+td.why-tap::after { top: 0; right: 0; width: 11px; height: 11px; font-size: 8px; line-height: 11px; }
+td.why-tap { padding-right: 12px; }
+.why-tap:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 8px; }
+.why-note {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  width: min(94%, 440px);
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ivory);
+  color: var(--ink);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+  font: 14px/1.4 var(--sans);
+}
+.why-note p { margin: 0; flex: 1; }
+.replay-why { margin: 6px 0; font-size: 14px; }
+.why-note b { font-family: var(--serif); margin-right: 4px; }
+.why-close {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 20px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
 .card {
   position: relative;
   width: var(--card-w);

@@ -3,7 +3,7 @@ import { cardKey, createDeck, mulberry32, sideOf } from "../cards";
 import { applyPlay, legalPlays, playerView, startPlay } from "../play";
 import { SEATS, type AuctionState, type Card, type PlayerView, type Seat, type Side, type Suit } from "../types";
 import { chooseCall } from "./bid";
-import { chooseCard, leadHint } from "./playCard";
+import { chooseCard, chooseCardWithReason, leadHint, type PlayReason } from "./playCard";
 import { Solver } from "./solver";
 
 /**
@@ -97,6 +97,10 @@ export interface CardOutcome {
 export interface CardAnalysis {
   card: Card;
   source: "forced" | "rules" | "analysis";
+  /** Why the card was chosen, for the "Why?" note: the rule's reason, or "analysis". */
+  reason: PlayReason;
+  /** The analysis picked it, but another card came close. */
+  closeCall: boolean;
   /** Layouts solved; 0 unless the analysis decided. */
   layouts: number;
   /** Every legal card's result, best first; empty unless the analysis decided. */
@@ -111,9 +115,12 @@ export function analyseCard(
   bidding: Bidding | null = null,
 ): CardAnalysis {
   const started = performance.now();
-  const fallback = (): CardAnalysis => ({ card: chooseCard(view, partnerSuitHint), source: "rules", layouts: 0, outcomes: [] });
+  const fallback = (): CardAnalysis => {
+    const { card, reason } = chooseCardWithReason(view, partnerSuitHint);
+    return { card, source: "rules", reason, closeCall: false, layouts: 0, outcomes: [] };
+  };
   const legal = legalPlays(view);
-  if (legal.length === 1) return { card: legal[0]!, source: "forced", layouts: 0, outcomes: [] };
+  if (legal.length === 1) return { card: legal[0]!, source: "forced", reason: "forced", closeCall: false, layouts: 0, outcomes: [] };
   const remaining = 13 - view.tricks.length;
   if (remaining > options.endgameTricks || !view.dummyVisible) return fallback();
 
@@ -175,11 +182,28 @@ export function analyseCard(
       return { card, success: mySide === declarerSide ? makes : 1 - makes, tricks: (tricks.get(key) ?? 0) / total };
     })
     .sort((a, b) => b.success - a.success || b.tricks - a.tricks);
-  const decided = (card: Card): CardAnalysis => ({ card, source: "analysis", layouts: solved, outcomes });
-  if (top.length === 1) return decided(top[0]!);
+  const decided = (card: Card, reason: PlayReason): CardAnalysis => ({
+    card,
+    source: "analysis",
+    reason,
+    closeCall: reason === "analysis" && isClose(card, outcomes),
+    layouts: solved,
+    outcomes,
+  });
+  if (top.length === 1) return decided(top[0]!, "analysis");
   // Equal on every layout: let the rules choose among them, so the style stays familiar.
-  const rule = fallback().card;
-  return decided(top.find((card) => card.suit === rule.suit && card.rank === rule.rank) ?? lowestOf(top));
+  const rule = fallback();
+  const ruled = top.find((card) => card.suit === rule.card.suit && card.rank === rule.card.rank);
+  return ruled ? decided(ruled, rule.reason) : decided(lowestOf(top), "analysis");
+}
+
+/** The chosen card's best rival made or beat the contract nearly as often, or took nearly as many tricks. */
+function isClose(card: Card, outcomes: CardOutcome[]): boolean {
+  const chosen = outcomes.find((row) => row.card.suit === card.suit && row.card.rank === card.rank);
+  const rival = outcomes.find((row) => row.card.suit !== card.suit || row.card.rank !== card.rank);
+  if (!chosen || !rival) return false;
+  const gap = chosen.success - rival.success;
+  return gap < 0.1 && (gap > 1e-9 || chosen.tricks - rival.tricks < 0.5);
 }
 
 export interface Layout {

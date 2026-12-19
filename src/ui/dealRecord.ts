@@ -1,6 +1,8 @@
 import { describeCall, formatContract } from "../engine/auction";
 import { formatCard, handDiagram, leftOf } from "../engine/cards";
+import type { WhyLog } from "../engine/ai/why";
 import type { AuctionState, Card, DealScore, PlayState, Seat, Side } from "../engine/types";
+import { callWhyText, cardWhyText } from "./why";
 
 const SEAT_NAME: Record<Seat, string> = { N: "North", E: "East", S: "South", W: "West" };
 const TABLE_ORDER: Seat[] = ["W", "N", "E", "S"];
@@ -14,6 +16,8 @@ export interface DealRecordInput {
   play: PlayState | null;
   score: DealScore | null;
   vulnerable: Record<Side, boolean> | null;
+  /** The robots' reasons, when the deal kept them. */
+  whys?: WhyLog | null;
 }
 
 /** Who sat at the keyboard for a seat's cards: South always, and North's too when South declares. */
@@ -47,7 +51,7 @@ function handsBlock(hands: Record<Seat, Card[]>): string {
   return ["```", ...lines, "```"].join("\n");
 }
 
-function auctionTable(auction: AuctionState): string {
+function auctionTable(auction: AuctionState, whys: WhyLog | null): string {
   const rows: string[][] = [];
   let row: string[] = [];
   const start = TABLE_ORDER.indexOf(auction.dealer);
@@ -64,9 +68,11 @@ function auctionTable(auction: AuctionState): string {
     while (row.length < 4) row.push("");
     rows.push(row);
   }
-  const sequence = auction.calls.map(
-    (entry, index) => `${index + 1}. ${SEAT_NAME[entry.seat]}: ${describeCall(entry.call)}${entry.seat === "S" ? " *" : ""}`,
-  );
+  const sequence = auction.calls.map((entry, index) => {
+    const why = whys?.calls[index];
+    const reason = why ? ` (why: ${callWhyText("en", why)})` : "";
+    return `${index + 1}. ${SEAT_NAME[entry.seat]}: ${describeCall(entry.call)}${entry.seat === "S" ? " *" : ""}${reason}`;
+  });
   return [
     "| West | North | East | South |",
     "| --- | --- | --- | --- |",
@@ -101,6 +107,18 @@ function playTable(play: PlayState): string {
   ].join("\n");
 }
 
+function cardReasons(play: PlayState, whys: WhyLog | null): string[] {
+  if (!whys) return [];
+  const lines: string[] = [];
+  play.tricks.forEach((trick, t) => {
+    trick.cards.forEach((played, i) => {
+      const why = whys.cards[t * 4 + i];
+      if (why) lines.push(`- Trick ${t + 1}, ${SEAT_NAME[played.seat]} ${formatCard(played.card)}: ${cardWhyText("en", why)}`);
+    });
+  });
+  return lines;
+}
+
 /** A Markdown record of one deal: hands, bidding, every trick and the result. */
 export function dealMarkdown(input: DealRecordInput): string {
   const { auction, play, score } = input;
@@ -132,12 +150,19 @@ export function dealMarkdown(input: DealRecordInput): string {
   parts.push("");
   parts.push("## Bidding");
   parts.push("");
-  parts.push(auctionTable(auction));
+  parts.push(auctionTable(auction, input.whys ?? null));
   if (play && play.tricks.length) {
     parts.push("");
     parts.push("## Play");
     parts.push("");
     parts.push(playTable(play));
+    const reasons = cardReasons(play, input.whys ?? null);
+    if (reasons.length) {
+      parts.push("");
+      parts.push("## Why the robots played each card");
+      parts.push("");
+      parts.push(...reasons);
+    }
   }
   parts.push("");
   return parts.join("\n");

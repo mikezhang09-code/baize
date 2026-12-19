@@ -29,6 +29,9 @@ export interface Copy {
   score: string;
   noDeals: string;
   noCalls: string;
+  whyAsk: string;
+  whyClose: string;
+  whyLabel: string;
   yourCall: string;
   bidHelp: string;
   pass: string;
@@ -223,6 +226,9 @@ const EN: Copy = {
   score: "Score",
   noDeals: "No deals yet",
   noCalls: "No calls yet",
+  whyAsk: "Why did the robot choose this?",
+  whyClose: "Close",
+  whyLabel: "Why",
   yourCall: "Your call",
   bidHelp: "Choose from the box, or pass. Double is only against an opponent’s bid.",
   pass: "Pass",
@@ -417,6 +423,9 @@ const ZH: Copy = {
   score: "记分",
   noDeals: "还没有牌",
   noCalls: "还没有人叫",
+  whyAsk: "机器人为什么这样选？",
+  whyClose: "关闭",
+  whyLabel: "理由",
   yourCall: "轮到你叫",
   bidHelp: "从右边的叫牌盒里选，或选不叫。加倍只能针对对方的叫品。",
   pass: "不叫",

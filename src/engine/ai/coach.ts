@@ -71,7 +71,7 @@ export function adviseCall(
   };
 }
 
-function meaningOf(seat: Seat, call: Call, auction: AuctionState): CallMeaning {
+export function meaningOf(seat: Seat, call: Call, auction: AuctionState): CallMeaning {
   const history = bidHistory(auction);
   const side = sideOf(seat);
   const ours = history.filter((entry) => sideOf(entry.seat) === side);

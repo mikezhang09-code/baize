@@ -4,6 +4,7 @@ import type { Card, Seat, Side } from "../engine/types";
 import { canPlayFrom, parseCall, positionAt, stepCount, type DealRecord } from "./archive";
 import { copy, fill, type Lang } from "./i18n";
 import type { Model } from "./model";
+import { whyText } from "./why";
 
 function esc(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
@@ -133,6 +134,9 @@ function replaySheet(model: Model, record: DealRecord, step: number, tableBusy: 
     trickHtml = `<p class="replay-trick"><b>${esc(heading)}:</b> ${showing.map(({ seat, card }) => `${esc(seatName(model.lang, seat))} ${esc(formatCard(card))}`).join(" · ")}</p>
       <p class="replay-count">${esc(fill(text.replayTricks, { ns, ew }))}</p>`;
   }
+  // The robot's reason for the call or card just stepped to, when the deal kept one.
+  const why = step === 0 ? null : step <= record.calls.length ? record.whys?.calls[step - 1] : record.whys?.cards[step - record.calls.length - 1];
+  const whyHtml = why ? `<p class="replay-why"><b>${esc(text.whyLabel)}:</b> ${esc(whyText(model.lang, why))}</p>` : "";
   const playable = canPlayFrom(record, step);
   const blocked = playable && tableBusy && !model.practice;
   const button = playable
@@ -152,6 +156,7 @@ function replaySheet(model: Model, record: DealRecord, step: number, tableBusy: 
     </div>
     <div class="diagram">${block("N")}<div class="diagram-mid">${block("W")}<div class="diagram-result">${auction}</div>${block("E")}</div>${block("S")}</div>
     ${trickHtml}
+    ${whyHtml}
     ${help}
     <div class="sheet-actions">
       ${button}

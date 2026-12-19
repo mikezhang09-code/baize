@@ -1,3 +1,4 @@
+import type { WhyLog } from "../engine/ai/why";
 import type { AuctionState, Call, Card, DealScore, PlayState, RubberState, Seat, Side } from "../engine/types";
 
 /**
@@ -47,6 +48,11 @@ export interface TableView {
   play: PlayState | null;
   score: DealScore | null;
   vulAtDeal: Record<Side, boolean> | null;
+  /**
+   * Why each robot made its calls and cards this deal, for the "Why?" note. A reason is
+   * added only once its call or card is public, and never names a hidden card.
+   */
+  whys?: WhyLog | null;
   /** Shown to everyone for a few seconds, such as a player joining or leaving. */
   notice: string | null;
 }

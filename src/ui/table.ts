@@ -2,7 +2,8 @@ import { tableAudio } from "../audio";
 import { chooseCall } from "../engine/ai/bid";
 import { adviseCall, advisePlay } from "../engine/ai/coach";
 import { leadHint } from "../engine/ai/playCard";
-import { chooseCardBySampling, DEFAULT_SAMPLER, type SamplerOptions } from "../engine/ai/sampler";
+import { analyseCard, DEFAULT_SAMPLER, type SamplerOptions } from "../engine/ai/sampler";
+import { cardWhy, emptyWhyLog, explainCall, playIndex, type CardWhy, type WhyLog } from "../engine/ai/why";
 import { applyCall, contractOf, createAuction, isLegalCall, turnOf } from "../engine/auction";
 import { cardKey, createDeck, dealHands, shuffle } from "../engine/cards";
 import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from "../engine/play";
@@ -17,6 +18,7 @@ import { copy, fill, otherLang } from "./i18n";
 import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
+import { parseWhyLog } from "./why";
 import { cleanServer, createTable, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
 import type { TableAction, TableView } from "../online/protocol";
 import { toScreen } from "../online/rotate";
@@ -81,6 +83,18 @@ function onKey(event: KeyboardEvent): void {
     return;
   }
   if (tag === "INPUT" || tag === "TEXTAREA") return;
+  // A robot's call or card is not a button, so Enter and Space open its note here.
+  if ((event.key === "Enter" || event.key === " ") && event.target instanceof HTMLElement && event.target.dataset.action === "why") {
+    event.preventDefault();
+    event.target.click();
+    return;
+  }
+  if (event.key === "Escape" && model.whyOpen) {
+    event.preventDefault();
+    model.whyOpen = null;
+    paint();
+    return;
+  }
   if (model.archiveOpen && model.replay && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
     event.preventDefault();
     stepReplay(event.key === "ArrowRight" ? "next" : "prev");
@@ -216,6 +230,17 @@ function onClick(event: Event): void {
     return;
   }
   if (action === "noop") return;
+  if (action === "why") {
+    const ref = target.dataset.why ?? null;
+    model.whyOpen = model.whyOpen === ref ? null : ref;
+    paint();
+    return;
+  }
+  if (action === "why-close") {
+    model.whyOpen = null;
+    paint();
+    return;
+  }
   if (onlineAction(action, target)) return;
   if (archiveAction(action, target)) return;
   // The rubber's own controls wait while a past deal is practised.
@@ -467,6 +492,7 @@ function downloadDeal(): void {
     play: model.play,
     score: model.score,
     vulnerable: model.vulAtDeal,
+    whys: model.whys,
   };
   saveFile(dealMarkdown(input), dealFileName(input), "text/markdown;charset=utf-8");
 }
@@ -506,6 +532,8 @@ function startDeal(): void {
   model.auction = createAuction(model.rubber.dealer);
   model.play = null;
   model.score = null;
+  model.whys = emptyWhyLog();
+  model.whyOpen = null;
   model.selected = null;
   model.reviewTrick = 0;
   model.sheetOpen = false;
@@ -552,6 +580,7 @@ function advance(): void {
       after(460, () => {
         if (!model.auction || model.phase !== "bid") return;
         const call = chooseCall(seat, model.hands![seat], model.auction, model.vulAtDeal!);
+        noteWhy("call", model.auction.calls.length, explainCall(seat, call, model.auction));
         model.auction = applyCall(model.auction, call);
         tableAudio.call(call);
         paint();
@@ -574,30 +603,43 @@ function advance(): void {
       if (model.phase !== "play" || !model.play) return;
       const position = model.play;
       const started = performance.now();
-      const card = safeRobotCard();
+      const robot = safeRobotCard();
       const rest = Math.max(0, 520 - (performance.now() - started));
       after(rest, () => {
         if (model.phase !== "play" || model.play !== position) return;
-        if (card) commitCard(card);
+        if (robot) commitCard(robot.card, robot.why);
       });
     });
   }
 }
 
-function safeRobotCard(): Card | null {
-  if (!model.play) return null;
-  const legal = legalPlays(model.play);
+function safeRobotCard(): { card: Card; why: CardWhy } | null {
+  const play = model.play;
+  if (!play) return null;
+  const legal = legalPlays(play);
   if (legal.length === 0) return null;
   try {
-    const opening = model.play.tricks.length === 0 && model.play.currentTrick.length === 0;
-    const hint = opening && model.auction ? leadHint(model.auction, model.play.openingLeader) : null;
+    const opening = play.tricks.length === 0 && play.currentTrick.length === 0;
+    const hint = opening && model.auction ? leadHint(model.auction, play.openingLeader) : null;
     const bidding = model.auction && model.vulAtDeal ? { auction: model.auction, vul: model.vulAtDeal } : null;
-    const card = chooseCardBySampling(playerView(model.play), hint, TABLE_SAMPLER, bidding);
-    if (legal.some((candidate) => candidate.suit === card.suit && candidate.rank === card.rank)) return card;
+    const analysis = analyseCard(playerView(play), hint, TABLE_SAMPLER, bidding);
+    const card = analysis.card;
+    if (legal.some((candidate) => candidate.suit === card.suit && candidate.rank === card.rank)) {
+      return { card, why: cardWhy(play, card, analysis.reason, analysis.closeCall) };
+    }
   } catch {
     /* The table must not freeze if the robot offers a card it cannot play. */
   }
-  return legal[0] ?? null;
+  const card = legal[0];
+  return card ? { card, why: cardWhy(play, card, "rule") } : null;
+}
+
+/** Keep a robot's reason beside the call or card it explains. */
+function noteWhy(kind: "call" | "card", index: number, why: WhyLog["calls"][number] | WhyLog["cards"][number]): void {
+  const log = model.whys ?? (model.whys = emptyWhyLog());
+  const list = (kind === "call" ? log.calls : log.cards) as unknown[];
+  while (list.length < index) list.push(null);
+  list[index] = why;
 }
 
 function humanMayPlaySeat(seat: Seat): boolean {
@@ -647,8 +689,9 @@ function chooseHumanCard(key: string): void {
   commitCard(card);
 }
 
-function commitCard(card: Card): void {
+function commitCard(card: Card, why: CardWhy | null = null): void {
   if (!model.play) return;
+  if (why) noteWhy("card", playIndex(model.play), why);
   const before = model.play.tricks.length;
   const position = model.play.currentTrick.length;
   model.play = applyPlay(model.play, card);
@@ -902,6 +945,7 @@ function archiveDeal(
       result,
       before,
       after,
+      whys: model.whys,
     });
     model.archive = addToArchive(record);
   } catch {
@@ -1071,6 +1115,7 @@ function takeStash(): TableStash {
     vulAtDeal: model.vulAtDeal,
     reviewTrick: model.reviewTrick,
     sheetOpen: model.sheetOpen,
+    whys: model.whys ?? emptyWhyLog(),
   };
 }
 
@@ -1099,6 +1144,13 @@ function startPractice(record: DealRecord, step: number): void {
   model.auction = position.auction;
   model.play = position.play;
   model.score = null;
+  // Reasons for the calls and cards kept from the record; the robots add their own from here.
+  const calls = Math.min(step, record.calls.length);
+  model.whys = {
+    calls: (record.whys?.calls ?? []).slice(0, calls),
+    cards: (record.whys?.cards ?? []).slice(0, Math.max(0, step - record.calls.length)),
+  };
+  model.whyOpen = null;
   model.selected = null;
   model.reviewTrick = 0;
   model.sheetOpen = false;
@@ -1148,6 +1200,8 @@ function leavePractice(): void {
   model.play = stash.play;
   model.score = stash.score;
   model.vulAtDeal = stash.vulAtDeal;
+  model.whys = stash.whys;
+  model.whyOpen = null;
   model.reviewTrick = stash.reviewTrick;
   model.sheetOpen = stash.sheetOpen;
   model.selected = null;
@@ -1359,6 +1413,7 @@ function applyView(view: TableView): void {
   model.play = screen.play;
   model.score = screen.score;
   model.vulAtDeal = screen.vulAtDeal;
+  model.whys = parseWhyLog(view.whys) ?? emptyWhyLog();
   model.phase = view.phase;
   const newDeal = view.phase === "shuffle" && oldPhase !== "shuffle";
   if (newDeal) {
@@ -1368,6 +1423,7 @@ function applyView(view: TableView): void {
     model.sheetOpen = false;
     model.confirmEnd = false;
     model.bidLevel = null;
+    model.whyOpen = null;
     forgetAdvice();
   }
   const calls = view.auction?.calls.length ?? 0;
@@ -1438,6 +1494,7 @@ function downloadOnlineDeal(): void {
     play: view.play,
     score: view.score,
     vulnerable: view.vulAtDeal,
+    whys: parseWhyLog(view.whys),
   };
   saveFile(dealMarkdown(input), dealFileName(input), "text/markdown;charset=utf-8");
 }

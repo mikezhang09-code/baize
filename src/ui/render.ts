@@ -1,5 +1,5 @@
 import { describeCall, formatContract, legalCalls, turnOf } from "../engine/auction";
-import { cardKey, formatRank, handDiagram, isRed, SUIT_GLYPH } from "../engine/cards";
+import { cardKey, formatCard, formatRank, handDiagram, isRed, SUIT_GLYPH } from "../engine/cards";
 import { legalPlays as legalCards } from "../engine/play";
 import { totals } from "../engine/rubber";
 import type { Call, Card, Seat, Strain, Suit } from "../engine/types";
@@ -8,6 +8,8 @@ import { adviceTitle, callLines, decisionStamp, keyOf, modelChoices, modelOf, pl
 import { archiveOverlay, practiceResultOverlay } from "./archiveView";
 import { agreementOverlay, rulesOverlay } from "./guides";
 import { copy, fill, type Lang } from "./i18n";
+import { whyText } from "./why";
+import type { Why } from "../engine/ai/why";
 import type { Model } from "./model";
 import { playbookOverlay } from "./playbook";
 import { tutorialOverlay } from "./tutorial";
@@ -263,11 +265,57 @@ function seatBlock(model: Model, seat: Seat, where: "north" | "east" | "west"): 
   </div>`;
 }
 
-function latestCalls(model: Model): Record<Seat, Call | null> {
-  const found: Record<Seat, Call | null> = { N: null, E: null, S: null, W: null };
+function latestCalls(model: Model): Record<Seat, { call: Call; index: number } | null> {
+  const found: Record<Seat, { call: Call; index: number } | null> = { N: null, E: null, S: null, W: null };
   if (!model.auction) return found;
-  for (const entry of model.auction.calls) found[entry.seat] = entry.call;
+  model.auction.calls.forEach((entry, index) => {
+    found[entry.seat] = { call: entry.call, index };
+  });
   return found;
+}
+
+/** The robot's reason for a call ("c3") or card ("p17"), if it kept one. */
+function whyAt(model: Model, ref: string): Why | null {
+  const index = Number(ref.slice(1));
+  if (!Number.isInteger(index) || index < 0) return null;
+  if (ref.startsWith("c")) return model.whys?.calls[index] ?? null;
+  if (ref.startsWith("p")) return model.whys?.cards[index] ?? null;
+  return null;
+}
+
+/** Attributes that make a robot's call or card open its "Why?" note when tapped. */
+function whyAttrs(model: Model, ref: string): string {
+  if (!whyAt(model, ref)) return "";
+  const open = model.whyOpen === ref;
+  return ` data-action="why" data-why="${ref}" role="button" tabindex="0" aria-expanded="${open}" aria-label="${esc(copy(model.lang).whyAsk)}"`;
+}
+
+/** Who made a call or played a card, and what it was, for the note's heading. */
+function whySubject(model: Model, ref: string): { seat: Seat; label: string } | null {
+  const index = Number(ref.slice(1));
+  if (ref.startsWith("c")) {
+    const entry = model.auction?.calls[index];
+    return entry ? { seat: entry.seat, label: spokenCall(entry.call, model.lang) } : null;
+  }
+  const play = model.play;
+  if (!play) return null;
+  const trick = Math.floor(index / 4);
+  const cards = trick < play.tricks.length ? play.tricks[trick]!.cards : trick === play.tricks.length ? play.currentTrick : [];
+  const played = cards[index % 4];
+  return played ? { seat: played.seat, label: formatCard(played.card) } : null;
+}
+
+function whyNote(model: Model): string {
+  const ref = model.whyOpen;
+  if (!ref) return "";
+  const why = whyAt(model, ref);
+  const subject = whySubject(model, ref);
+  if (!why || !subject) return "";
+  const text = copy(model.lang);
+  return `<div class="why-note" role="status">
+    <p><b>${esc(seatName(model.lang, subject.seat))} · ${esc(subject.label)}</b> ${esc(whyText(model.lang, why))}</p>
+    <button type="button" class="why-close" data-action="why-close" aria-label="${esc(text.whyClose)}">×</button>
+  </div>`;
 }
 
 function spokenCall(call: Call, lang: Lang): string {
@@ -278,10 +326,10 @@ function spokenCall(call: Call, lang: Lang): string {
   return describeCall(call);
 }
 
-function callTile(call: Call | null, lang: Lang): string {
+function callTile(call: Call | null, lang: Lang, why = ""): string {
   if (!call) return `<div class="call-tile empty">·</div>`;
   const kind = call.type === "pass" ? "pass" : call.type === "double" ? "x" : call.type === "redouble" ? "xx" : call.type === "bid" && isRedStrain(call.strain) ? "red" : "black";
-  return `<div class="call-tile ${kind}">${esc(spokenCall(call, lang))}</div>`;
+  return `<div class="call-tile ${kind}${why ? " why-tap" : ""}"${why}>${esc(spokenCall(call, lang))}</div>`;
 }
 
 function isRedStrain(strain: Strain): boolean {
@@ -295,11 +343,13 @@ function center(model: Model): string {
     const shown = reviewed ? model.play.tricks[reviewed.index] : model.phase === "play" ? null : model.play.tricks[model.play.tricks.length - 1];
     const trick = shown ? shown.cards : model.play.currentTrick;
     const winner = shown ? shown.winner : null;
-    const bySeat = new Map(trick.map((play) => [play.seat, play]));
+    const shownIndex = shown ? model.play.tricks.indexOf(shown) : model.play.tricks.length;
+    const bySeat = new Map(trick.map((play, i) => [play.seat, { play, ref: `p${shownIndex * 4 + i}` }]));
     const slot = (seat: Seat) => {
-      const play = bySeat.get(seat);
-      const body = play ? cardHtml(play.card, { mini: true }) : `<div class="slot-ghost"></div>`;
-      return `<div class="slot ${seat.toLowerCase()} ${winner === seat ? "won" : ""}">${body}</div>`;
+      const found = bySeat.get(seat);
+      const why = found ? whyAttrs(model, found.ref) : "";
+      const body = found ? cardHtml(found.play.card, { mini: true }) : `<div class="slot-ghost"></div>`;
+      return `<div class="slot ${seat.toLowerCase()} ${winner === seat ? "won" : ""}${why ? " why-tap" : ""}"${why}>${body}</div>`;
     };
     const ns = (model.play.tricksWon.N ?? 0) + (model.play.tricksWon.S ?? 0);
     const ew = (model.play.tricksWon.E ?? 0) + (model.play.tricksWon.W ?? 0);
@@ -318,7 +368,10 @@ function center(model: Model): string {
       ? text.auctionNow
       : text.waitingFirst;
   return `<div class="center bidding">
-    ${SEATS.map((seat) => `<div class="slot ${seat.toLowerCase()}">${callTile(calls[seat], model.lang)}</div>`).join("")}
+    ${SEATS.map((seat) => {
+      const latest = calls[seat];
+      return `<div class="slot ${seat.toLowerCase()}">${callTile(latest?.call ?? null, model.lang, latest ? whyAttrs(model, `c${latest.index}`) : "")}</div>`;
+    }).join("")}
     <p class="contract-pill">${esc(pill)}</p>
   </div>`;
 }
@@ -327,12 +380,15 @@ function auctionRows(model: Model): string {
   if (!model.auction) return "";
   const dealerIndex = SEATS.indexOf(model.auction.dealer);
   const text = copy(model.lang);
-  const cells: (string | null)[] = Array.from({ length: dealerIndex }, () => null);
-  for (const entry of model.auction.calls) cells.push(spokenCall(entry.call, model.lang));
+  const cells: ({ label: string; why: string } | null)[] = Array.from({ length: dealerIndex }, () => null);
+  model.auction.calls.forEach((entry, index) => cells.push({ label: spokenCall(entry.call, model.lang), why: whyAttrs(model, `c${index}`) }));
   while (cells.length % 4 !== 0) cells.push(null);
   const rows: string[] = [];
   for (let i = 0; i < cells.length; i += 4) {
-    rows.push(`<tr>${cells.slice(i, i + 4).map((cell) => `<td class="${cell === text.pass ? "pass" : ""}">${cell ? esc(cell) : ""}</td>`).join("")}</tr>`);
+    rows.push(`<tr>${cells.slice(i, i + 4).map((cell) => {
+      const classes = [cell?.label === text.pass ? "pass" : "", cell?.why ? "why-tap" : ""].filter(Boolean).join(" ");
+      return `<td class="${classes}"${cell?.why ?? ""}>${cell ? esc(cell.label) : ""}</td>`;
+    }).join("")}</tr>`);
   }
   if (rows.length === 0) rows.push(`<tr><td colspan="4" class="quiet">${esc(text.noCalls)}</td></tr>`);
   return `<table class="auction"><thead><tr>${SEATS.map((seat) => `<th>${letter(seat)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
@@ -828,6 +884,7 @@ export function renderApp(model: Model): string {
           ${seatBlock(model, "N", "north")}
           ${seatBlock(model, "W", "west")}
           <div class="table">${center(model)}</div>
+          ${whyNote(model)}
           ${seatBlock(model, "E", "east")}
         </div>
         ${reviewBar(model)}

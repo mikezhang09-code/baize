@@ -1,3 +1,4 @@
+import { emptyWhyLog, type WhyLog } from "../engine/ai/why";
 import type { AuctionState, Card, DealScore, PlayState, RubberState, Seat, Side } from "../engine/types";
 import { loadArchive, type DealRecord } from "./archive";
 import { loadAiSettings, loadModelList, type Advice, type AiSettings, type Explanation } from "./coach";
@@ -31,6 +32,7 @@ export interface TableStash {
   vulAtDeal: Record<Side, boolean> | null;
   reviewTrick: number;
   sheetOpen: boolean;
+  whys?: WhyLog;
 }
 
 /** A past deal played again from a chosen call or card. It never changes the rubber or the record. */
@@ -113,6 +115,10 @@ export interface Model {
   practice: Practice | null;
   /** Clear all was tapped once on the past-deals sheet. */
   confirmClear?: boolean;
+  /** Why each robot made its calls and cards in this deal, for the "Why?" note. */
+  whys?: WhyLog;
+  /** The robot call ("c3") or card ("p17") whose "Why?" note is open. */
+  whyOpen?: string | null;
   /** Set only at a table shared online; the solo game never has it. */
   online?: OnlineState | null;
   friends?: FriendsForm | null;
@@ -175,5 +181,7 @@ export function freshModel(): Model {
     replay: null,
     archiveNote: null,
     practice: null,
+    whys: emptyWhyLog(),
+    whyOpen: null,
   };
 }

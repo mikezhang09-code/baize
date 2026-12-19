@@ -1,6 +1,7 @@
 import { chooseCall } from "../src/engine/ai/bid";
 import { leadHint } from "../src/engine/ai/playCard";
-import { chooseCardBySampling, DEFAULT_SAMPLER, type SamplerOptions } from "../src/engine/ai/sampler";
+import { analyseCard, DEFAULT_SAMPLER, type SamplerOptions } from "../src/engine/ai/sampler";
+import { cardWhy, emptyWhyLog, explainCall, playIndex, type CardWhy, type WhyLog } from "../src/engine/ai/why";
 import { applyCall, contractOf, createAuction, isLegalCall, turnOf } from "../src/engine/auction";
 import { createDeck, dealHands, sameCard, shuffle } from "../src/engine/cards";
 import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from "../src/engine/play";
@@ -103,6 +104,8 @@ export class Table {
   private score: DealScore | null = null;
   private vulAtDeal: Record<Side, boolean> | null = null;
   private notice: string | null = null;
+  /** The robots' reasons this deal. Each is added as its call or card is made, so it is never ahead of the table. */
+  private whys: WhyLog = emptyWhyLog();
   /** Bumped whenever the table moves on, so a wait that was scheduled earlier does nothing. */
   private ticket = 0;
   private listeners = new Set<() => void>();
@@ -296,6 +299,7 @@ export class Table {
     this.auction = createAuction(this.rubber.dealer);
     this.play = null;
     this.score = null;
+    this.whys = emptyWhyLog();
     this.phase = "shuffle";
     this.changed();
     this.wait(this.pacing.shuffleMs, () => {
@@ -372,6 +376,8 @@ export class Table {
     } catch {
       call = { type: "pass" };
     }
+    // Read from the auction alone, so it tells the other players nothing the call does not.
+    this.whys.calls[this.auction.calls.length] = explainCall(seat, call, this.auction);
     this.applyCallNow(call);
   }
 
@@ -407,27 +413,31 @@ export class Table {
     if (this.phase !== "play" || !this.play) return;
     const position = this.play;
     const started = this.clock.now();
-    const card = this.safeRobotCard(position);
+    const robot = this.safeRobotCard(position);
     const rest = Math.max(0, this.pacing.cardMs - (this.clock.now() - started));
     this.wait(rest, () => {
-      if (this.phase !== "play" || this.play !== position || !card) return;
-      this.applyCardNow(card);
+      if (this.phase !== "play" || this.play !== position || !robot) return;
+      this.applyCardNow(robot.card, robot.why);
     });
   }
 
-  private safeRobotCard(play: PlayState): Card | null {
+  private safeRobotCard(play: PlayState): { card: Card; why: CardWhy } | null {
     const legal = legalPlays(play);
     if (legal.length === 0) return null;
     try {
       const opening = play.tricks.length === 0 && play.currentTrick.length === 0;
       const hint = opening && this.auction ? leadHint(this.auction, play.openingLeader) : null;
       const bidding = this.auction && this.vulAtDeal ? { auction: this.auction, vul: this.vulAtDeal } : null;
-      const card = chooseCardBySampling(playerView(play), hint, SERVER_SAMPLER, bidding);
-      if (legal.some((candidate) => sameCard(candidate, card))) return card;
+      const analysis = analyseCard(playerView(play), hint, SERVER_SAMPLER, bidding);
+      const card = analysis.card;
+      if (legal.some((candidate) => sameCard(candidate, card))) {
+        return { card, why: cardWhy(play, card, analysis.reason, analysis.closeCall) };
+      }
     } catch {
       /* The table must not stop if a robot offers a card it cannot play. */
     }
-    return legal[0] ?? null;
+    const card = legal[0];
+    return card ? { card, why: cardWhy(play, card, "rule") } : null;
   }
 
   private humanCard(seat: Seat, raw: Card): ActResult {
@@ -442,7 +452,9 @@ export class Table {
     return { ok: true };
   }
 
-  private applyCardNow(card: Card): void {
+  private applyCardNow(card: Card, why: CardWhy | null = null): void {
+    // The reason goes out with the card, never before it.
+    if (why) this.whys.cards[playIndex(this.play!)] = why;
     const before = this.play!.tricks.length;
     this.play = applyPlay(this.play!, card);
     if (this.play.tricks.length === before) {
@@ -537,6 +549,7 @@ export class Table {
       play: this.play ? { ...this.play, hands: mask(this.play.hands) } : null,
       score: this.score,
       vulAtDeal: this.vulAtDeal,
+      whys: { calls: Array.from(this.whys.calls, (why) => why ?? null), cards: Array.from(this.whys.cards, (why) => why ?? null) },
       notice: this.notice,
     };
   }

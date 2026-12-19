@@ -1,6 +1,8 @@
 import { applyCall, contractOf, createAuction } from "../engine/auction";
 import { formatRank, parseCard } from "../engine/cards";
 import { applyPlay, startPlay } from "../engine/play";
+import type { WhyLog } from "../engine/ai/why";
+import { parseWhyLog } from "./why";
 import { SEATS, STRAINS, type AuctionState, type Call, type Card, type PlayState, type Seat, type Side, type Strain } from "../engine/types";
 
 /**
@@ -39,6 +41,8 @@ export interface DealRecord {
   /** Rubber totals before and after the deal. */
   before: Record<Side, number>;
   after: Record<Side, number>;
+  /** Why the robots made each call and card, when the deal kept it. Older records have none. */
+  whys?: WhyLog;
 }
 
 export interface RecordInput {
@@ -53,6 +57,7 @@ export interface RecordInput {
   before: Record<Side, number>;
   after: Record<Side, number>;
   savedAt?: Date;
+  whys?: WhyLog | null;
 }
 
 export function cardCode(card: Card): string {
@@ -109,6 +114,7 @@ export function buildRecord(input: RecordInput): DealRecord {
     delta: { NS: input.after.NS - input.before.NS, EW: input.after.EW - input.before.EW },
     before: { ...input.before },
     after: { ...input.after },
+    ...(input.whys ? { whys: { calls: [...input.whys.calls], cards: [...input.whys.cards] } } : {}),
   };
 }
 
@@ -183,6 +189,12 @@ export function parseRecord(value: unknown): DealRecord | null {
   if (!Array.isArray(r.calls) || !r.calls.every((c) => typeof c === "string")) return null;
   if (!Array.isArray(r.cards) || !r.cards.every((c) => typeof c === "string")) return null;
   const record = r as DealRecord;
+  // The reasons are a nicety: a record whose reasons cannot be read is kept without them.
+  if ("whys" in record) {
+    const whys = parseWhyLog(record.whys);
+    if (whys) record.whys = whys;
+    else delete record.whys;
+  }
   try {
     const dealt = recordHands(record);
     const seen = new Set<string>();
