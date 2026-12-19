@@ -53,7 +53,7 @@ function meaningPair(meaning: CallMeaning): Pair {
     case "overcall":
       return [`An overcall: a good suit of five or more ${en}.`, `争叫：五张以上好的${zh}。`];
     case "notrump":
-      return ["Notrump: a balanced hand, with the opponents’ suits guarded.", "无将：平均牌型，对方叫过的花色有止张。"];
+      return ["Notrump: a balanced hand, with a guard in any suit the opponents bid.", "无将：平均牌型，对方叫过的花色都有止张。"];
     case "takeout-double":
       return ["A takeout double: short in their suit, support for the others, opening values. Partner must bid.", "技术性加倍：对方花色短，其他花色有支持，有开叫牌力。同伴必须叫牌。"];
     case "negative-double":
@@ -187,8 +187,8 @@ const PLAY: Record<PlayReason, Pair> = {
   "lead-partner-suit": ["Leads the suit partner bid.", "首攻同伴叫过的花色。"],
   "lead-sequence": ["Leads the top of a sequence of high cards.", "领出连张大牌中最大的一张。"],
   "lead-standard": [
-    "A standard lead: fourth highest from a long suit, low from three, the top of two, or a short suit hoping to ruff.",
-    "常规首攻：长套第四大，三张出小，两张出大，或攻短套以求将吃。",
+    "A standard lead: fourth highest from a long suit, low from three, the top of two, or a singleton against a trump contract.",
+    "常规首攻：长套第四大，三张出小，两张出大，有将定约时也可能攻单张。",
   ],
   "return-partner-suit": ["Returns partner’s suit.", "回攻同伴的花色。"],
   "ruff-short-hand": ["Leads a loser to ruff in the hand with fewer trumps, before drawing trumps.", "先不清将，领出输张，在将牌较短的一手将吃。"],
