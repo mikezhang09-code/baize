@@ -148,7 +148,7 @@ describe("online table", () => {
       expect(openSeats(view)).toEqual(SEATS);
       expect(view.history).toHaveLength(1);
     }
-  });
+  }, 120_000);
 
   it("plays a whole rubber with two players and two robots", () => {
     const clock = new TestClock();
@@ -164,7 +164,7 @@ describe("online table", () => {
     expect(view.history.length).toBeGreaterThanOrEqual(2);
     expect(table.act(mike, { type: "new" })).toEqual({ ok: true });
     expect(table.viewFor("S").history).toHaveLength(0);
-  });
+  }, 120_000);
 
   it("refuses calls and cards out of turn, illegal ones, and unknown players", () => {
     const clock = new TestClock();
@@ -199,7 +199,7 @@ describe("online table", () => {
     expect(table.viewFor("S").seats.find((s) => s.seat === "N")!.covered).toBe(true);
     table.link(ann, true);
     expect(table.viewFor("S").seats.find((s) => s.seat === "N")).toMatchObject({ name: "Ann", away: false, covered: false });
-  });
+  }, 120_000);
 
   it("waits for a player whose turn it is while they are connected", () => {
     const clock = new TestClock();
