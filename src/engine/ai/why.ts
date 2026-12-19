@@ -38,10 +38,13 @@ export type CallDetail =
   | "raise-invite"
   | "raise-game"
   | "minor-raise"
+  | "minor-limit"
+  | "minor-game"
   | "new-suit-one"
   | "new-suit-two"
   | "resp-1nt"
   | "resp-2nt"
+  | "resp-3nt"
   | "preempt-pass"
   | "preempt-raise"
   | "preempt-game"
@@ -173,11 +176,14 @@ function firstAnswer(call: Call, open: BidEntry): CallDetail | null {
     if (major && level === 3) return "raise-invite";
     if (major && level === 4) return "raise-game";
     if (!major && level === 2) return "minor-raise";
+    if (!major && level === 3) return "minor-limit";
+    if (!major && level === 5) return "minor-game";
     return null;
   }
   if (strain === "NT") {
     if (level === 1) return "resp-1nt";
     if (level === 2) return "resp-2nt";
+    if (level === 3 && !major) return "resp-3nt";
     return null;
   }
   if (level === 1) return "new-suit-one";

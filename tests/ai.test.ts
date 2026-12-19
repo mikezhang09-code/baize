@@ -555,6 +555,18 @@ describe("bidding in competition and toward slam", () => {
     expect(chooseCall("S", hand, after("E", ["1H", "p", "p", "1NT", "p"]), NV)).not.toEqual(bid(3, "NT"));
   });
 
+  it("never passes partner's one of a minor with 10+ points and long support", () => {
+    // Six diamonds, ten points, nothing else to show: a limit raise.
+    expect(chooseCall("S", cards("8S 2S 9H 3H AD QD JD 7D 6D 4D KC 5C 2C"), after("N", ["1D", "p"]), NV)).toEqual(bid(3, "D"));
+    // Sixteen with six clubs: 3NT with a guard in every other suit, otherwise five clubs.
+    expect(chooseCall("S", cards("KS 2S AH 4H 3H KD 2D AC QC 9C 7C 6C 5C"), after("N", ["1C", "p"]), NV)).toEqual(bid(3, "NT"));
+    expect(chooseCall("S", cards("5S 2S AH 4H 3H KD 2D AC KC QC 9C 7C 6C"), after("N", ["1C", "p"]), NV)).toEqual(bid(5, "C"));
+    // Opener has nothing to add to 1♣–3NT, even with six clubs.
+    expect(chooseCall("N", cards("AS 5S 3S KH 2H QD 8D KC JC 8C 4C 3C 2C"), after("N", ["1C", "p", "3NT", "p"]), NV)).toEqual({ type: "pass" });
+    // Over the limit raise, a minimum passes and fourteen bids game.
+    expect(chooseCall("N", cards("AS 5S 3S KH 2H QD 8D KC JC 8C 4C 3C 2C"), after("N", ["1C", "p", "3C", "p"]), NV)).toEqual({ type: "pass" });
+  });
+
   it("keeps bidding after an overcall over the response, but not in their suit", () => {
     const call = chooseCall("W", cards("AS TS 7S 3S 4H AD JD 8D AC KC JC 9C 3C"), after("W", ["1C", "p", "1H", "1S"]), NV);
     expect(call.type).toBe("bid");

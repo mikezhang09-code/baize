@@ -114,6 +114,12 @@ describe("robot reasons", () => {
     expect(callWhyText("en", raise)).toBe("Supports partner’s hearts. A single raise: 6–9 points counting shortness, three or more trumps.");
     const open = explainCall("N", { type: "bid", level: 1, strain: "S" }, auction);
     expect(callWhyText("en", open)).toContain("Five or more spades");
+    const minor = applyCall(applyCall(auction, { type: "bid", level: 1, strain: "D" }), { type: "pass" });
+    const limit = explainCall("S", { type: "bid", level: 3, strain: "D" }, minor);
+    expect(limit.detail).toBe("minor-limit");
+    expect(callWhyText("en", limit)).toContain("10–12 points, five or more diamonds");
+    expect(explainCall("S", { type: "bid", level: 5, strain: "D" }, minor).detail).toBe("minor-game");
+    expect(explainCall("S", { type: "bid", level: 3, strain: "NT" }, minor).detail).toBe("resp-3nt");
     // With the opponents in, the first-answer ranges no longer apply.
     const over = applyCall(opened, { type: "bid", level: 1, strain: "S" });
     expect(explainCall("S", { type: "bid", level: 2, strain: "H" }, over).detail).toBeNull();
@@ -138,6 +144,10 @@ const PROMISES: Partial<Record<CallDetail, (hcp: number, len: Record<Suit, numbe
   "raise-invite": (_hcp, _len, _bal, support) => support >= 10 && support <= 12,
   "raise-game": (_hcp, _len, _bal, support) => support >= 13,
   "minor-raise": (hcp) => hcp >= 6 && hcp <= 9,
+  "minor-limit": (hcp, len) => hcp >= 10 && hcp <= 12 && (len.C >= 5 || len.D >= 5) && len.H < 4 && len.S < 4,
+  "minor-game": (hcp, len) => hcp >= 13 && (len.C >= 5 || len.D >= 5),
+  "resp-3nt": (hcp, len) => hcp >= 13 && (len.C >= 5 || len.D >= 5),
+  "suit-pass": (hcp) => hcp <= 5,
   "new-suit-one": (hcp) => hcp >= 6,
   "new-suit-two": (hcp) => hcp >= 10,
   "resp-1nt": (hcp) => hcp >= 6 && hcp <= 12,

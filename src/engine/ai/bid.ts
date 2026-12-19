@@ -37,6 +37,11 @@ export const BID_RULES = {
   notrumpRanges: true,
   /** Don't read partner's bid as a jump when their bid only pushed it up a level. */
   pushedBids: true,
+  /**
+   * Never pass partner's 1♣ or 1♦ with 10+ points and five or more cards in the suit:
+   * a limit raise to three with 10–12, game with 13+ (3NT with guards, else five).
+   */
+  minorSupport: true,
 };
 
 function bid(level: number, strain: Strain): Call {
@@ -206,6 +211,12 @@ function respondToSuit(ev: HandEval, open: BidEntry, auction: AuctionState): Cal
     if (second) return second;
   }
   if (ev.hcp >= 6 && ev.hcp <= 12 && ev.balanced) return orPass(exact(1, "NT", auction));
+  if (BID_RULES.minorSupport && (suit === "C" || suit === "D") && support >= 5 && ev.hcp >= 10) {
+    // A long minor and nothing else to show. 10–12 makes a limit raise; 13+ bids game.
+    if (ev.hcp <= 12) return orPass(exact(3, suit, auction));
+    const guarded = ALL_SUITS.filter((other) => other !== suit).every((other) => stopper(ev, other));
+    return orPass((guarded ? exact(3, "NT", auction) : null) ?? exact(gameLevel(suit), suit, auction));
+  }
   return PASS;
 }
 
@@ -330,6 +341,9 @@ function openerRebid(ev: HandEval, open: BidEntry, response: BidEntry, auction: 
     if ((own === "H" || own === "S") && ev.len[own] >= 6) return orPass(exact(4, own, auction));
     return orPass(exact(3, "NT", auction));
   }
+
+  // 1m–3NT: responder has 13+ with long support and a guard everywhere. Nothing to add.
+  if (BID_RULES.minorSupport && response.level === 3 && response.strain === "NT" && open.level === 1) return PASS;
 
   // Partner raised our suit.
   if (response.strain === open.strain && response.strain !== "NT") {

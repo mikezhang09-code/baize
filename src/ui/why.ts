@@ -111,6 +111,10 @@ function detailPair(detail: CallDetail, why: CallWhy, suit: Suit | null): Pair {
       return ["Raises to game: 13 or more points counting shortness.", "加叫到成局：计算短门后 13 点以上。"];
     case "minor-raise":
       return [`6–9 points, five or more ${en}, no four-card major.`, `6–9 点，五张以上${zh}，没有四张高花。`];
+    case "minor-limit":
+      return [`A jump raise: 10–12 points, five or more ${en}, no four-card major. Invites game.`, `跳加叫：10–12 点，五张以上${zh}，没有四张高花。邀请成局。`];
+    case "minor-game":
+      return [`13 or more points and five or more ${en}, without a guard in every other suit for notrump.`, `13 点以上，五张以上${zh}，其他花色没有全部止张，不打无将。`];
     case "new-suit-one":
       return [`6 or more points and four or more ${en}. Partner must bid again.`, `6 点以上，四张以上${zh}。同伴必须再叫。`];
     case "new-suit-two":
@@ -119,6 +123,8 @@ function detailPair(detail: CallDetail, why: CallWhy, suit: Suit | null): Pair {
       return ["6–12 points, with nothing better to bid.", "6–12 点，没有更好的叫品。"];
     case "resp-2nt":
       return ["13 or more points, balanced. Forcing to game.", "13 点以上，平均牌型，逼叫到成局。"];
+    case "resp-3nt":
+      return ["13 or more points, five or more cards in partner’s minor and a guard in every other suit.", "13 点以上，同伴的低花五张以上，其他花色都有止张。"];
     case "preempt-pass":
       return ["Passes partner’s preempt: no fit, or not enough for game.", "同伴阻击后不叫：没有配合，或不够成局。"];
     case "preempt-raise":
