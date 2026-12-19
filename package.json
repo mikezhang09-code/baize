@@ -14,9 +14,12 @@
     "bench:bidding": "vite-node bench/bidding-report.ts --",
     "bench:auctions": "vite-node bench/auctions.ts --",
     "bench:leads": "vite-node bench/leads.ts --",
-    "bench:lead-study": "vite-node bench/lead-study.ts --"
+    "bench:lead-study": "vite-node bench/lead-study.ts --",
+    "server:build": "esbuild server/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=server-dist/baize-server.mjs",
+    "server": "npm run server:build && node server-dist/baize-server.mjs --static dist"
   },
   "devDependencies": {
+    "esbuild": "^0.25.12",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vitest": "^3.1.4"

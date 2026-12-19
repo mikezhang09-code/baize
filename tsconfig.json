@@ -12,5 +12,5 @@
     "noUnusedParameters": true,
     "useDefineForClassFields": true
   },
-  "include": ["src", "tests", "bench", "vite.config.ts"]
+  "include": ["src", "tests", "bench", "server", "vite.config.ts"]
 }

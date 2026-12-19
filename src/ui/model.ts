@@ -2,6 +2,8 @@ import type { AuctionState, Card, DealScore, PlayState, RubberState, Seat, Side 
 import { loadArchive, type DealRecord } from "./archive";
 import { loadAiSettings, loadModelList, type Advice, type AiSettings, type Explanation } from "./coach";
 import type { Lang } from "./i18n";
+import type { LinkStatus, TableLink } from "../online/client";
+import type { TableView } from "../online/protocol";
 
 export type Phase = "intro" | "shuffle" | "bid" | "play" | "resolve" | "result" | "done";
 
@@ -36,6 +38,28 @@ export interface Practice {
   record: DealRecord;
   step: number;
   stash: TableStash;
+}
+
+/** A table shared online. The server holds the deal; the page draws the view it is sent. */
+export interface OnlineState {
+  link: TableLink;
+  /** This page's seat at the table, kept in the browser so a reload takes the seat back. */
+  token: string | null;
+  view: TableView | null;
+  status: LinkStatus;
+  name: string;
+  error: string | null;
+  busy: boolean;
+  /** The table link was copied a moment ago. */
+  copied?: boolean;
+}
+
+/** The "Play with friends" sheet on the first page, before a table exists. */
+export interface FriendsForm {
+  server: string;
+  name: string;
+  error: string | null;
+  busy: boolean;
 }
 
 export interface Model {
@@ -89,6 +113,9 @@ export interface Model {
   practice: Practice | null;
   /** Clear all was tapped once on the past-deals sheet. */
   confirmClear?: boolean;
+  /** Set only at a table shared online; the solo game never has it. */
+  online?: OnlineState | null;
+  friends?: FriendsForm | null;
 }
 
 function initialLang(): Lang {

@@ -11,9 +11,34 @@ import { copy, fill, type Lang } from "./i18n";
 import type { Model } from "./model";
 import { playbookOverlay } from "./playbook";
 import { tutorialOverlay } from "./tutorial";
+import { turnFor, type Turn } from "../online/rotate";
+import { friendsOverlay, lobbyPage, occupantLabel, onlineHeaderNote, tableShareUrl } from "./onlineView";
+
+/**
+ * At a table shared online the view is turned so the player sits at the bottom. While
+ * drawing, this maps each seat on screen back to its real compass seat for labels.
+ */
+let turned: Turn | null = null;
+
+/** The real compass letter of a seat drawn on screen. */
+function letter(seat: Seat): Seat {
+  return turned ? turned.toTable[seat] : seat;
+}
+
+/** The real name of a side drawn on screen as NS or EW. */
+function sideLabel(side: "NS" | "EW"): string {
+  if (!turned?.swap) return side;
+  return side === "NS" ? "EW" : "NS";
+}
+
+/** Someone at an online table with no seat: they see the table but decide nothing. */
+export function watching(model: Model): boolean {
+  return !!model.online && model.online.view?.you === null;
+}
 
 export function humanMayPlay(model: Model, seat: Seat): boolean {
   const play = model.play;
+  if (watching(model)) return false;
   if (!play || (model.phase !== "play" && model.phase !== "resolve")) return false;
   if (play.dummy === "S") return false;
   if (play.contract.declarer === "S") return seat === "S" || seat === play.dummy;
@@ -40,7 +65,7 @@ const PIPS: Record<number, [number, number, boolean][]> = {
 
 function seatName(lang: Lang, seat: Seat): string {
   const text = copy(lang);
-  return { N: text.north, E: text.east, S: text.south, W: text.west }[seat];
+  return { N: text.north, E: text.east, S: text.south, W: text.west }[letter(seat)];
 }
 
 function roleName(lang: Lang, seat: Seat): string {
@@ -124,7 +149,8 @@ function reviewedTrick(model: Model): { index: number; total: number } | null {
 }
 
 function handCardList(model: Model, seat: Seat, mini: boolean, roomy = false): { cards: Card[]; html: string[] } {
-  const cards = visibleCards(model, seat);
+  // Blank cards stand for a hand this player may not see; they are never drawn face up.
+  const cards = visibleCards(model, seat).filter((card) => card.rank !== 0);
   const trump = model.play && model.play.trump ? model.play.trump : null;
   const active = playableSeat(model) === seat;
   const legal = new Set(active && model.play ? legalCards(model.play, seat).map(cardKey) : []);
@@ -222,7 +248,7 @@ function seatBlock(model: Model, seat: Seat, where: "north" | "east" | "west"): 
   return `<div class="seat ${where} ${turn ? "turn" : ""}">
     <div class="plaque ${vul ? "vul" : ""}">
       <span>${seatName(model.lang, seat)}</span>
-      <small>${roleName(model.lang, seat)}</small>
+      <small>${esc(occupantLabel(model, seat) ?? roleName(model.lang, seat))}</small>
       ${dealer ? `<i class="chip">D</i>` : ""}
       ${vul ? `<b>${copy(model.lang).vul}</b>` : ""}
     </div>
@@ -274,7 +300,7 @@ function center(model: Model): string {
     const text = copy(model.lang);
     return `<div class="center">
       ${slot("N")}${slot("E")}${slot("S")}${slot("W")}
-      <p class="contract-pill">${esc(fill(text.contractLine, { contract, seat: model.play.contract.declarer }))}<br><span>NS ${ns} · EW ${ew}</span></p>
+      <p class="contract-pill">${esc(fill(text.contractLine, { contract, seat: letter(model.play.contract.declarer) }))}<br><span>${sideLabel("NS")} ${ns} · ${sideLabel("EW")} ${ew}</span></p>
     </div>`;
   }
   const text = copy(model.lang);
@@ -306,7 +332,7 @@ function auctionRows(model: Model): string {
 }
 
 function biddingBox(model: Model): string {
-  if (model.phase !== "bid" || !model.auction || model.auction.finished || turnOf(model.auction) !== "S") {
+  if (watching(model) || model.phase !== "bid" || !model.auction || model.auction.finished || turnOf(model.auction) !== "S") {
     return "";
   }
   const legal = legalCalls(model.auction);
@@ -502,7 +528,7 @@ export function coachOverlay(model: Model): string {
  * It opens on the cheapest level you may bid, so the usual bid is one tap.
  */
 export function compactBids(model: Model): string {
-  if (model.phase !== "bid" || !model.auction || model.auction.finished || turnOf(model.auction) !== "S") return "";
+  if (watching(model) || model.phase !== "bid" || !model.auction || model.auction.finished || turnOf(model.auction) !== "S") return "";
   const legal = legalCalls(model.auction);
   const allowed = new Set(legal.filter((call) => call.type === "bid").map((call) => (call.type === "bid" ? `${call.level}${call.strain}` : "")));
   const canX = legal.some((call) => call.type === "double");
@@ -569,7 +595,7 @@ function prompt(model: Model): string {
   const name = (seat: Seat) => seatName(model.lang, seat);
   if (model.phase === "shuffle") return text.shuffle;
   if (model.phase === "bid" && model.auction) {
-    if (turnOf(model.auction) === "S" && !model.auction.finished) return `${text.yourCall}. ${text.bidHelp}`;
+    if (turnOf(model.auction) === "S" && !model.auction.finished && !watching(model)) return `${text.yourCall}. ${text.bidHelp}`;
     return fill(text.considering, { seat: name(turnOf(model.auction)) });
   }
   if (model.selected && playableSeat(model)) return text.clickAgain;
@@ -609,7 +635,7 @@ function reviewBar(model: Model): string {
 function southRail(model: Model): string {
   const text = copy(model.lang);
   const actor = playableSeat(model);
-  const bidding = model.phase === "bid" && !!model.auction && turnOf(model.auction) === "S" && !model.auction.finished;
+  const bidding = !watching(model) && model.phase === "bid" && !!model.auction && turnOf(model.auction) === "S" && !model.auction.finished;
   const yourTurn = actor === "S" || bidding;
   const cards = southFan(model);
   const playButton = model.selected && actor
@@ -619,7 +645,7 @@ function southRail(model: Model): string {
   const dealer = model.auction?.dealer === "S";
   return `<div class="rail ${yourTurn ? "your-turn" : ""} ${actor && actor !== "S" ? "dummy-turn" : ""}">
     <div class="plaque south-plaque ${vul ? "vul" : ""}">
-      <span>${esc(text.south)}</span><small>${esc(text.you)}</small>
+      <span>${esc(seatName(model.lang, "S"))}</span><small>${esc(text.you)}</small>
       ${dealer ? `<i class="chip">D</i>` : ""}
       ${vul ? `<b>${esc(text.vul)}</b>` : ""}
     </div>
@@ -649,7 +675,7 @@ function honorLine(model: Model): string {
       : reason.startsWith("four trump")
         ? text.fourHonors
         : reason;
-  return `<p class="honors">${esc(label)} · ${model.score.honors.side} +${model.score.honors.points}</p>`;
+  return `<p class="honors">${esc(label)} · ${sideLabel(model.score.honors.side)} +${model.score.honors.points}</p>`;
 }
 
 function resultTitle(model: Model): string {
@@ -658,7 +684,7 @@ function resultTitle(model: Model): string {
   if (!score?.contract) return text.passedOut;
   const name = fill(text.contractLine, {
     contract: formatContract(score.contract),
-    seat: score.contract.declarer,
+    seat: letter(score.contract.declarer),
   });
   const need = score.contract.level + 6;
   if (score.made) {
@@ -688,7 +714,7 @@ function resultOverlay(model: Model): string {
     ${honorLine(model)}
     <p class="running">${esc(fill(text.rubberTotal, { ns: total.NS, ew: total.EW }))}</p>
     ${diagram(model)}
-    <div class="sheet-actions">${rubberNote}${model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}${model.score && model.archive.length ? `<button type="button" data-action="replay-latest">${esc(text.replayThis)}</button>` : ""}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
+    <div class="sheet-actions">${rubberNote}${model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}${model.score && model.archive.length && !model.online ? `<button type="button" data-action="replay-latest">${esc(text.replayThis)}</button>` : ""}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
   </div></div>`;
 }
 
@@ -720,6 +746,7 @@ function intro(model: Model): string {
       <label>${esc(text.seed)} <input id="seed" inputmode="numeric" value="${model.seed}" aria-label="${esc(text.seed)}" /></label>
       <div class="intro-actions">
         <button type="button" class="primary" data-action="start">${esc(text.start)}</button>
+        <button type="button" data-action="friends-open">${esc(text.friends)}</button>
         <button type="button" data-action="open-tutorial">${esc(text.tutorial)}</button>
         <button type="button" data-action="open-play-lesson">${esc(text.playLesson)}</button>
         <button type="button" data-action="open-playbook">${esc(text.playbook)}</button>
@@ -735,7 +762,11 @@ function intro(model: Model): string {
 
 export function renderApp(model: Model): string {
   const text = copy(model.lang);
-  const overlays = model.coachSettings
+  const online = model.online ?? null;
+  turned = online?.view ? turnFor(online.view.you) : null;
+  const overlays = model.friends
+    ? friendsOverlay(model)
+    : model.coachSettings
     ? coachOverlay(model)
     : model.archiveOpen
     ? archiveOverlay(model, model.phase === "shuffle" || model.phase === "resolve", !!model.confirmClear)
@@ -748,12 +779,17 @@ export function renderApp(model: Model): string {
         : model.convention
           ? agreementOverlay(model.lang)
           : resultOverlay(model);
+  if (online && (!online.view || online.view.phase === "lobby" || !model.rubber || !model.hands || !model.auction)) {
+    return `${lobbyPage(model)}${overlays}`;
+  }
   if (model.phase === "intro" || !model.rubber || !model.hands || !model.auction) {
     return `${intro(model)}${overlays}`;
   }
   const total = totals(model.rubber);
   const practising = !!model.practice;
-  const brandLine = model.practice
+  const brandLine = online
+    ? [fill(text.tableLine, { id: online.link.table }), onlineHeaderNote(model)].filter(Boolean).join(" · ")
+    : model.practice
     ? `${text.practiceBadge} · ${fill(text.pastDealLine, { n: model.practice.record.dealNumber, seed: model.practice.record.seed })}`
     : fill(text.seedLine, { seed: model.seed });
   return `<div class="shell${practising ? " practising" : ""}">
@@ -767,7 +803,7 @@ export function renderApp(model: Model): string {
         ${model.phase === "result" && !practising ? `<button type="button" data-action="next">${esc(text.nextDeal)}</button>` : ""}
         ${(model.phase === "result" || model.phase === "done") && !model.sheetOpen ? `<button type="button" data-action="show-result">${esc(text.showResult)}</button>` : ""}
         ${(model.phase === "result" || model.phase === "done") && model.score && !practising ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}
-        <button type="button" data-action="open-archive">${esc(text.pastDeals)}</button>
+        ${online ? `<button type="button" data-action="online-copy" title="${esc(tableShareUrl(model))}">${esc(online.copied ? text.copied : text.invite)}</button>` : `<button type="button" data-action="open-archive">${esc(text.pastDeals)}</button>`}
         <button type="button" data-action="open-tutorial">${esc(text.tutorial)}</button>
         <button type="button" data-action="open-play-lesson">${esc(text.playLesson)}</button>
         <button type="button" data-action="open-playbook">${esc(text.playbook)}</button>
@@ -776,6 +812,7 @@ export function renderApp(model: Model): string {
         <button type="button" data-action="open-coach">${esc(text.coach)}</button>
         ${model.phase === "done" && !practising ? `<button type="button" data-action="new">${esc(text.newRubber)}</button>` : ""}
         ${model.rubber && !model.rubber.rubberOver && !practising ? `<button type="button" data-action="end">${esc(model.confirmEnd ? text.leaveNow : text.leave)}</button>` : ""}
+        ${online ? `<button type="button" data-action="online-solo">${esc(text.backToSolo)}</button>` : ""}
       </div>
     </header>
     <div class="layout">

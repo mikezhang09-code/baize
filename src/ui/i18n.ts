@@ -163,6 +163,35 @@ export interface Copy {
   replayOriginal: string;
   practiceOriginal: string;
   practiceNow: string;
+  friends: string;
+  friendsHelp: string;
+  serverLabel: string;
+  serverHelp: string;
+  nickname: string;
+  createTable: string;
+  joinTitle: string;
+  joinHelp: string;
+  joinTable: string;
+  tableLink: string;
+  copyLink: string;
+  copied: string;
+  robot: string;
+  robotFor: string;
+  away: string;
+  sitHere: string;
+  startRubber: string;
+  backToSolo: string;
+  leaveSeat: string;
+  tableLine: string;
+  invite: string;
+  connecting: string;
+  polling: string;
+  lost: string;
+  watching: string;
+  lobbyHelp: string;
+  serverMissing: string;
+  tableGone: string;
+  waitingFor: string;
 }
 
 const EN: Copy = {
@@ -328,6 +357,35 @@ const EN: Copy = {
   replayOriginal: "Replay the original",
   practiceOriginal: "Original: {result}",
   practiceNow: "This time: {result}",
+  friends: "Play with friends",
+  friendsHelp: "Make a table on a game server and send its link. Friends sit by nickname, and robots play every empty seat. The solo game here stays as it is.",
+  serverLabel: "Game server",
+  serverHelp: "The https address of your Baize server, such as the Instabox link.",
+  nickname: "Your name at the table",
+  createTable: "Make a table",
+  joinTitle: "Join the table",
+  joinHelp: "Pick a name. You take the first free seat and can move before the first deal.",
+  joinTable: "Take a seat",
+  tableLink: "Send friends this link",
+  copyLink: "Copy link",
+  copied: "Link copied",
+  robot: "Robot",
+  robotFor: "Robot until {name} is back",
+  away: "{name} (away)",
+  sitHere: "Sit here",
+  startRubber: "Deal the first hand",
+  backToSolo: "Back to solo play",
+  leaveSeat: "Give my seat to a robot",
+  tableLine: "Table {id}",
+  invite: "Invite",
+  connecting: "Connecting to the table…",
+  polling: "Slow link: checking the table every 2 seconds",
+  lost: "Can't reach the game server. Trying again…",
+  watching: "All four seats are taken, so you are watching.",
+  lobbyHelp: "Seats without a player are played by robots. Anyone seated can deal the first hand.",
+  serverMissing: "Enter the game server's https address.",
+  tableGone: "This table is no longer on the server. Make a new one.",
+  waitingFor: "Waiting for {name}",
 };
 
 const ZH: Copy = {
@@ -493,6 +551,35 @@ const ZH: Copy = {
   replayOriginal: "重放原局",
   practiceOriginal: "原来：{result}",
   practiceNow: "这次：{result}",
+  friends: "和朋友一起打",
+  friendsHelp: "在游戏服务器上开一张桌，把链接发给朋友。朋友用昵称入座，空位由机器人来打。这里的单人游戏不受影响。",
+  serverLabel: "游戏服务器",
+  serverHelp: "Baize 服务器的 https 地址，比如 Instabox 的链接。",
+  nickname: "你在桌上的名字",
+  createTable: "开一张桌",
+  joinTitle: "加入这张桌",
+  joinHelp: "起个名字。你会坐到第一个空位，发第一副牌前还可以换座。",
+  joinTable: "入座",
+  tableLink: "把这个链接发给朋友",
+  copyLink: "复制链接",
+  copied: "链接已复制",
+  robot: "机器人",
+  robotFor: "{name} 回来前由机器人代打",
+  away: "{name}（离开）",
+  sitHere: "坐这里",
+  startRubber: "发第一副牌",
+  backToSolo: "回到单人游戏",
+  leaveSeat: "把座位交给机器人",
+  tableLine: "牌桌 {id}",
+  invite: "邀请",
+  connecting: "正在连接牌桌……",
+  polling: "连接较慢：每 2 秒刷新一次",
+  lost: "连不上游戏服务器，正在重试……",
+  watching: "四个座位都有人了，你在旁观。",
+  lobbyHelp: "没有人的座位由机器人来打。任何入座的人都可以发第一副牌。",
+  serverMissing: "请输入游戏服务器的 https 地址。",
+  tableGone: "服务器上已经没有这张桌了，请重新开一张。",
+  waitingFor: "等待 {name}",
 };
 
 const DICT: Record<Lang, Copy> = { en: EN, zh: ZH };

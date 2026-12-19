@@ -878,3 +878,24 @@ button.primary { background: var(--gold); color: var(--ink); font-weight: 620; }
   .replay-sheet .diagram-mid { flex-direction: column; gap: 8px; }
   .replay-controls b { order: -1; flex-basis: 100%; }
 }
+
+/* Playing with friends: the join page, the lobby and the server sheet. */
+.online-card input#online-link { width: min(100%, 520px); }
+.online-card input#online-name { width: min(100%, 260px); }
+.lobby-seats { list-style: none; margin: 18px 0 8px; padding: 0; display: grid; gap: 8px; max-width: 520px; }
+.lobby-seat {
+  display: grid;
+  grid-template-columns: 90px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(230, 195, 106, 0.3);
+  background: rgba(0, 0, 0, 0.2);
+}
+.lobby-seat b { color: var(--gold); font-weight: 600; }
+.lobby-seat.robot span { color: var(--ivory-deep); font-style: italic; }
+.lobby-seat.mine { border-color: var(--gold); }
+.online-error { color: #ff9b8a; margin: 10px 0 0; }
+.sheet .online-error { color: var(--double); }
+.online-status { color: var(--ivory-deep); margin: 10px 0 0; font-style: italic; }

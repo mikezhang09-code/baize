@@ -17,6 +17,10 @@ import { copy, fill, otherLang } from "./i18n";
 import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
+import { cleanServer, createTable, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
+import type { TableAction, TableView } from "../online/protocol";
+import { toScreen } from "../online/rotate";
+import { tableShareUrl } from "./onlineView";
 import { AiError, askAi, callPrompt, decisionStamp, keyOf, listModels, loadModelList, modelOf, playPrompt, providerOf, saveAiSettings, saveModelList, type ProviderId } from "./coach";
 
 /**
@@ -30,6 +34,8 @@ const TABLE_SAMPLER: SamplerOptions = { ...DEFAULT_SAMPLER, maxMs: 350 };
 let model: Model = freshModel();
 let root: Element | null = null;
 let ticket = 0;
+/** The live link to an online table; null in the solo game. */
+let feed: TableFeed | null = null;
 
 export function mount(target: Element): void {
   root = target;
@@ -37,6 +43,12 @@ export function mount(target: Element): void {
   root.addEventListener("change", onChange);
   window.addEventListener("keydown", onKey);
   paint();
+  // A table link opens that table. The solo rubber stays saved and untouched.
+  const link = linkFromUrl(location.href);
+  if (link) {
+    enterOnline(link, savedToken(link));
+    return;
+  }
   const saved = loadRubber();
   if (saved) {
     // Pick the rubber up where it was left. Deals come from the seed, so the deal in hand is redealt as it was.
@@ -50,6 +62,7 @@ export function mount(target: Element): void {
 }
 
 function remember(): void {
+  if (model.online) return;
   // A practice deal never touches the saved rubber.
   if (model.rubber && !model.practice) saveRubber({ seed: model.seed, rubber: model.rubber, history: model.history });
 }
@@ -203,6 +216,7 @@ function onClick(event: Event): void {
     return;
   }
   if (action === "noop") return;
+  if (onlineAction(action, target)) return;
   if (archiveAction(action, target)) return;
   // The rubber's own controls wait while a past deal is practised.
   if (model.practice && (action === "next" || action === "new" || action === "end" || action === "download" || action === "start")) return;
@@ -512,6 +526,13 @@ function submitCall(call: Call): void {
   if (model.phase !== "bid" || !model.auction || !model.hands || !model.vulAtDeal) return;
   if (turnOf(model.auction) !== "S") return;
   if (!isLegalCall(model.auction, call)) return;
+  if (model.online) {
+    if (model.online.view?.you === null) return;
+    model.bidLevel = null;
+    forgetAdvice();
+    void act({ type: "call", call });
+    return;
+  }
   model.auction = applyCall(model.auction, call);
   model.bidLevel = null;
   forgetAdvice();
@@ -616,6 +637,11 @@ function chooseHumanCard(key: string): void {
     model.selected = key;
     tableAudio.select();
     paint();
+    return;
+  }
+  if (model.online) {
+    forgetAdvice();
+    void act({ type: "card", card: { suit: card.suit, rank: card.rank } });
     return;
   }
   commitCard(card);
@@ -1133,4 +1159,285 @@ function leavePractice(): void {
   paint();
   // The robots pick up where they were waiting.
   if (model.phase === "bid" || model.phase === "play") advance();
+}
+
+/* ---------- Playing with friends at a table on the game server ---------- */
+
+function onlineText() {
+  return copy(model.lang);
+}
+
+/** Handle the buttons of online play. True when the action was one of them. */
+function onlineAction(action: string | undefined, target: HTMLElement): boolean {
+  switch (action) {
+    case "friends-open": {
+      const page = new URL(location.href);
+      model.friends = { server: defaultServer(page), name: savedName(), error: null, busy: false };
+      paint();
+      return true;
+    }
+    case "friends-close":
+      model.friends = null;
+      paint();
+      return true;
+    case "friends-create":
+      void createFromForm();
+      return true;
+    default:
+      break;
+  }
+  const online = model.online;
+  if (!online) return false;
+  switch (action) {
+    case "online-join":
+      void joinFromForm();
+      return true;
+    case "online-sit": {
+      const seat = target.dataset.seat;
+      if (seat === "N" || seat === "E" || seat === "S" || seat === "W") void act({ type: "sit", seat });
+      return true;
+    }
+    case "online-start":
+      tableAudio.unlock();
+      void act({ type: "start" });
+      return true;
+    case "online-copy":
+      copyTableLink();
+      return true;
+    case "online-solo":
+      feed?.stop();
+      feed = null;
+      location.assign(soloUrl(location.href));
+      return true;
+    case "next":
+      void act({ type: "next" });
+      return true;
+    case "new":
+      void act({ type: "new" });
+      return true;
+    case "end":
+      if (!model.confirmEnd) {
+        model.confirmEnd = true;
+        paint();
+        return true;
+      }
+      model.confirmEnd = false;
+      void act({ type: "end" });
+      return true;
+    case "download":
+      downloadOnlineDeal();
+      return true;
+    case "start":
+    case "play-from-here":
+    case "practice-again":
+    case "replay-latest":
+      // The solo game's own controls do nothing at an online table.
+      return true;
+    default:
+      return false;
+  }
+}
+
+function enterOnline(link: TableLink, token: string | null): void {
+  model.online = { link, token, view: null, status: "connecting", name: savedName(), error: null, busy: false };
+  model.phase = "intro";
+  paint();
+  if (token) void claimSeat(link, model.online.name, token);
+}
+
+/** Sit at the table: with a token, take the same seat back. */
+async function claimSeat(link: TableLink, name: string, token: string | null): Promise<void> {
+  const online = model.online;
+  if (!online) return;
+  online.busy = true;
+  online.error = null;
+  paint();
+  try {
+    const reply = await joinTable(link, name, token);
+    saveToken(link, reply.token);
+    online.token = reply.token;
+    online.busy = false;
+    startFeed(link, reply.token);
+  } catch (error) {
+    online.busy = false;
+    const message = error instanceof Error ? error.message : String(error);
+    online.error = message === "no such table" ? onlineText().tableGone : message;
+    if (message === "no such table") online.token = null;
+    else if (token) online.token = token;
+    paint();
+  }
+}
+
+async function joinFromForm(): Promise<void> {
+  const online = model.online;
+  if (!online || online.busy) return;
+  const name = root?.querySelector<HTMLInputElement>("#online-name")?.value.trim() ?? "";
+  online.name = name;
+  saveName(name);
+  tableAudio.unlock();
+  await claimSeat(online.link, name, null);
+}
+
+async function createFromForm(): Promise<void> {
+  const form = model.friends;
+  if (!form || form.busy) return;
+  const server = cleanServer(root?.querySelector<HTMLInputElement>("#friends-server")?.value ?? "");
+  const name = root?.querySelector<HTMLInputElement>("#friends-name")?.value.trim() ?? "";
+  form.server = server || (root?.querySelector<HTMLInputElement>("#friends-server")?.value ?? "");
+  form.name = name;
+  if (!server) {
+    form.error = onlineText().serverMissing;
+    paint();
+    return;
+  }
+  form.busy = true;
+  form.error = null;
+  paint();
+  tableAudio.unlock();
+  try {
+    const reply = await createTable(server, name);
+    rememberServer(server);
+    saveName(name);
+    const link: TableLink = { server, table: reply.id };
+    saveToken(link, reply.token);
+    history.replaceState(null, "", shareUrl(location.href, link));
+    model.friends = null;
+    model.online = { link, token: reply.token, view: null, status: "connecting", name, error: null, busy: false };
+    model.phase = "intro";
+    paint();
+    startFeed(link, reply.token);
+  } catch (error) {
+    form.busy = false;
+    form.error = error instanceof Error ? error.message : String(error);
+    paint();
+  }
+}
+
+function startFeed(link: TableLink, token: string): void {
+  feed?.stop();
+  feed = new TableFeed(link, token, applyView, (status: LinkStatus) => {
+    if (!model.online || model.online.status === status) return;
+    model.online.status = status;
+    if (!model.coachSettings) paint();
+  });
+  feed.start();
+}
+
+async function act(action: TableAction): Promise<void> {
+  const online = model.online;
+  if (!online?.token) return;
+  const error = await sendAction(online.link, online.token, action);
+  if (model.online !== online) return;
+  online.error = error;
+  if (error && !model.coachSettings) paint();
+}
+
+function cardsPlayed(view: { play: { tricks: unknown[]; currentTrick: unknown[] } | null }): number {
+  return view.play ? view.play.tricks.length * 4 + view.play.currentTrick.length : 0;
+}
+
+/** Draw a new view from the server, turned so this player sits South. */
+function applyView(view: TableView): void {
+  const online = model.online;
+  if (!online) return;
+  const before = online.view;
+  online.view = view;
+  online.error = null;
+  if (view.phase === "lobby") {
+    model.phase = "intro";
+    if (!model.coachSettings) paint();
+    return;
+  }
+  const oldPhase = model.phase;
+  const oldCalls = before?.auction?.calls.length ?? 0;
+  const oldCards = before ? cardsPlayed(before) : 0;
+  const screen = toScreen(view);
+  model.rubber = screen.rubber;
+  model.history = screen.history;
+  model.hands = screen.hands;
+  model.auction = screen.auction;
+  model.play = screen.play;
+  model.score = screen.score;
+  model.vulAtDeal = screen.vulAtDeal;
+  model.phase = view.phase;
+  const newDeal = view.phase === "shuffle" && oldPhase !== "shuffle";
+  if (newDeal) {
+    tableAudio.shuffle();
+    model.selected = null;
+    model.reviewTrick = 0;
+    model.sheetOpen = false;
+    model.confirmEnd = false;
+    model.bidLevel = null;
+    forgetAdvice();
+  }
+  const calls = view.auction?.calls.length ?? 0;
+  if (!newDeal && calls > oldCalls && view.auction) {
+    tableAudio.call(view.auction.calls[calls - 1]!.call);
+    forgetAdvice();
+  }
+  const cards = cardsPlayed(view);
+  if (!newDeal && cards > oldCards) {
+    tableAudio.snap((cards - 1) % 4);
+    forgetAdvice();
+  }
+  if (view.phase === "play" && oldPhase === "resolve") tableAudio.gather();
+  const over = view.phase === "result" || view.phase === "done";
+  if (over && oldPhase !== "result" && oldPhase !== "done" && model.score) {
+    model.sheetOpen = true;
+    model.reviewTrick = 0;
+    model.confirmEnd = false;
+    if (!model.score.contract) tableAudio.passedOut();
+    else if (!model.score.made) tableAudio.down();
+    else tableAudio.made(false, model.score.contract.level >= 6);
+  }
+  // A card picked on an earlier turn is dropped when it can no longer be played.
+  if (model.selected) {
+    const seat = playableSeat(model);
+    const ok = seat && model.play ? legalPlays(model.play, seat).some((card) => cardKey(card) === model.selected) : false;
+    if (!ok) model.selected = null;
+  }
+  // Typing in the coach sheet must not be wiped by the table moving on.
+  if (!model.coachSettings) paint();
+}
+
+function copyTableLink(): void {
+  const online = model.online;
+  if (!online) return;
+  const url = tableShareUrl(model);
+  const done = () => {
+    if (model.online !== online) return;
+    online.copied = true;
+    paint();
+    window.setTimeout(() => {
+      online.copied = false;
+      if (model.online === online && !model.coachSettings) paint();
+    }, 2000);
+  };
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(url).then(done, () => selectLinkField());
+  } else {
+    selectLinkField();
+  }
+}
+
+function selectLinkField(): void {
+  const input = root?.querySelector<HTMLInputElement>("#online-link");
+  input?.focus();
+  input?.select();
+}
+
+/** The deal as the server sent it, with the real compass seats, for the Markdown file. */
+function downloadOnlineDeal(): void {
+  const view = model.online?.view;
+  if (!view?.rubber || !view.hands || !view.auction || !view.score) return;
+  const input = {
+    seed: 0,
+    dealNumber: view.rubber.dealNumber - 1,
+    hands: view.hands,
+    auction: view.auction,
+    play: view.play,
+    score: view.score,
+    vulnerable: view.vulAtDeal,
+  };
+  saveFile(dealMarkdown(input), dealFileName(input), "text/markdown;charset=utf-8");
 }

@@ -1,0 +1,590 @@
+import { chooseCall } from "../src/engine/ai/bid";
+import { leadHint } from "../src/engine/ai/playCard";
+import { chooseCardBySampling, DEFAULT_SAMPLER, type SamplerOptions } from "../src/engine/ai/sampler";
+import { applyCall, contractOf, createAuction, isLegalCall, turnOf } from "../src/engine/auction";
+import { createDeck, dealHands, sameCard, shuffle } from "../src/engine/cards";
+import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from "../src/engine/play";
+import { abandonRubber, applyDeal, newRubber, totals, vulnerability } from "../src/engine/rubber";
+import { scoreDeal } from "../src/engine/scoring";
+import {
+  SEATS,
+  type AuctionState,
+  type Call,
+  type Card,
+  type DealScore,
+  type PlayState,
+  type RubberState,
+  type Seat,
+  type Side,
+} from "../src/engine/types";
+import {
+  cleanName,
+  HIDDEN_CARD,
+  type OnlineHistoryRow,
+  type OnlinePhase,
+  type SeatInfo,
+  type TableAction,
+  type TableView,
+} from "../src/online/protocol";
+
+/** How the table waits. The server uses real timers; tests run every wait at once. */
+export interface Clock {
+  now(): number;
+  later(fn: () => void, ms: number): void;
+}
+
+export const realClock: Clock = {
+  now: () => Date.now(),
+  later: (fn, ms) => {
+    setTimeout(fn, ms);
+  },
+};
+
+export interface Pacing {
+  shuffleMs: number;
+  callMs: number;
+  cardMs: number;
+  trickMs: number;
+  /** A player who drops off gets this long to come back before a robot takes their turn. */
+  graceMs: number;
+}
+
+export const TABLE_PACING: Pacing = { shuffleMs: 900, callMs: 600, cardMs: 550, trickMs: 1000, graceMs: 30_000 };
+
+/** The robots think as they do in the browser: at most 350 ms a card in the endgame. */
+const SERVER_SAMPLER: SamplerOptions = { ...DEFAULT_SAMPLER, maxMs: 350 };
+
+interface Player {
+  token: string;
+  name: string;
+  /** Open event streams from this player's pages. */
+  links: number;
+  awaySince: number | null;
+}
+
+export type ActResult = { ok: true } | { ok: false; error: string };
+
+function randomSeed(): number {
+  const words = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(words);
+  return words[0]! % 1_000_000_000;
+}
+
+export function newToken(): string {
+  const bytes = new Uint8Array(18);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function blank(cards: Card[]): Card[] {
+  return cards.map(() => HIDDEN_CARD);
+}
+
+/**
+ * One table of rubber bridge shared online. Players sit by nickname; robots fill the
+ * other seats and take a player's turn if they drop off for too long. The deal never
+ * leaves the table: each seat is sent only the cards it may see.
+ */
+export class Table {
+  readonly id: string;
+  readonly created: number;
+  lastActive: number;
+  version = 0;
+  phase: OnlinePhase = "lobby";
+  private seats: Record<Seat, Player | null> = { N: null, E: null, S: null, W: null };
+  /** Tokens of people watching without a seat. */
+  private watchers = new Map<string, Player>();
+  private seed = randomSeed();
+  private rubber: RubberState | null = null;
+  private history: OnlineHistoryRow[] = [];
+  private hands: Record<Seat, Card[]> | null = null;
+  private auction: AuctionState | null = null;
+  private play: PlayState | null = null;
+  private score: DealScore | null = null;
+  private vulAtDeal: Record<Side, boolean> | null = null;
+  private notice: string | null = null;
+  /** Bumped whenever the table moves on, so a wait that was scheduled earlier does nothing. */
+  private ticket = 0;
+  private listeners = new Set<() => void>();
+
+  constructor(
+    id: string,
+    private clock: Clock = realClock,
+    private pacing: Pacing = TABLE_PACING,
+  ) {
+    this.id = id;
+    this.created = clock.now();
+    this.lastActive = this.created;
+  }
+
+  /** Called after every change, so the server can send each page its new view. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private changed(notice: string | null = null): void {
+    this.version += 1;
+    this.notice = notice;
+    this.lastActive = this.clock.now();
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  /** The seat a token holds, null for a watcher, undefined for a token this table does not know. */
+  seatOf(token: string): Seat | null | undefined {
+    for (const seat of SEATS) if (this.seats[seat]?.token === token) return seat;
+    if (this.watchers.has(token)) return null;
+    return undefined;
+  }
+
+  private playerOf(token: string): Player | undefined {
+    for (const seat of SEATS) if (this.seats[seat]?.token === token) return this.seats[seat]!;
+    return this.watchers.get(token);
+  }
+
+  humanCount(): number {
+    return SEATS.filter((seat) => this.seats[seat]).length;
+  }
+
+  /** Anyone with a page open at this table. */
+  connectedCount(): number {
+    let count = 0;
+    for (const seat of SEATS) if ((this.seats[seat]?.links ?? 0) > 0) count += 1;
+    for (const watcher of this.watchers.values()) if (watcher.links > 0) count += 1;
+    return count;
+  }
+
+  /**
+   * Take a seat. A known token gets its own seat back. Otherwise the requested seat if
+   * it is free, or the first free one going South, North, East, West; with all four
+   * taken, the newcomer watches.
+   */
+  join(rawName: string, wanted?: Seat, token?: string): { token: string; seat: Seat | null } {
+    if (token) {
+      const seat = this.seatOf(token);
+      if (seat !== undefined) {
+        const player = this.playerOf(token)!;
+        const name = cleanName(rawName);
+        if (name && name !== player.name) {
+          player.name = name;
+          this.changed();
+        }
+        return { token, seat };
+      }
+    }
+    const name = cleanName(rawName) || "Guest";
+    const player: Player = { token: newToken(), name, links: 0, awaySince: this.clock.now() };
+    const order: Seat[] = wanted ? [wanted, "S", "N", "E", "W"] : ["S", "N", "E", "W"];
+    const seat = order.find((candidate) => !this.seats[candidate]) ?? null;
+    if (seat) this.seats[seat] = player;
+    else this.watchers.set(player.token, player);
+    this.changed(seat ? `${name} sits ${seat}` : `${name} is watching`);
+    this.step();
+    return { token: player.token, seat };
+  }
+
+  /**
+   * A page that polls instead of holding a stream open asked for its view. That
+   * counts as being at the table, so the away clock starts again.
+   */
+  touch(token: string): void {
+    const player = this.playerOf(token);
+    if (player && player.links === 0) {
+      const wasAway = this.isAway(player);
+      player.awaySince = this.clock.now();
+      if (wasAway) this.changed();
+    }
+  }
+
+  private isAway(player: Player): boolean {
+    return player.links === 0 && player.awaySince !== null && this.clock.now() - player.awaySince > 6_000;
+  }
+
+  /** A page opened (or closed) its event stream. */
+  link(token: string, open: boolean): void {
+    const player = this.playerOf(token);
+    if (!player) return;
+    const wasAway = player.links === 0;
+    player.links = Math.max(0, player.links + (open ? 1 : -1));
+    const away = player.links === 0;
+    if (wasAway === away) return;
+    player.awaySince = away ? this.clock.now() : null;
+    this.changed();
+    // A player who left in their turn gets a grace period, then a robot plays for them.
+    this.step();
+  }
+
+  act(token: string, action: TableAction): ActResult {
+    const seat = this.seatOf(token);
+    if (seat === undefined) return { ok: false, error: "unknown player" };
+    switch (action.type) {
+      case "sit":
+        return this.sit(token, action.seat);
+      case "leave":
+        return this.leave(token);
+      default:
+        break;
+    }
+    if (seat === null) return { ok: false, error: "watchers cannot play" };
+    switch (action.type) {
+      case "start":
+        if (this.phase !== "lobby") return { ok: false, error: "already started" };
+        this.beginRubber();
+        return { ok: true };
+      case "next":
+        if (this.phase !== "result" || !this.rubber || this.rubber.rubberOver) return { ok: false, error: "not now" };
+        this.startDeal();
+        return { ok: true };
+      case "new":
+        if (this.phase !== "done") return { ok: false, error: "the rubber is not over" };
+        this.seed = randomSeed();
+        this.beginRubber();
+        return { ok: true };
+      case "end":
+        if (!this.rubber || this.rubber.rubberOver || this.phase === "lobby") return { ok: false, error: "not now" };
+        this.ticket += 1;
+        this.rubber = abandonRubber(this.rubber);
+        this.phase = "done";
+        this.changed(`${this.seats[seat]!.name} ended the rubber`);
+        return { ok: true };
+      case "call":
+        return this.humanCall(seat, action.call);
+      case "card":
+        return this.humanCard(seat, action.card);
+      default:
+        return { ok: false, error: "unknown action" };
+    }
+  }
+
+  private sit(token: string, seat: Seat): ActResult {
+    if (!SEATS.includes(seat)) return { ok: false, error: "no such seat" };
+    if (this.seats[seat]) return { ok: false, error: "that seat is taken" };
+    const from = this.seatOf(token);
+    const player = this.playerOf(token)!;
+    if (from) this.seats[from] = null;
+    else this.watchers.delete(token);
+    this.seats[seat] = player;
+    this.changed(`${player.name} sits ${seat}`);
+    this.step();
+    return { ok: true };
+  }
+
+  /** Give the seat back to a robot. The player stays at the table as a watcher. */
+  private leave(token: string): ActResult {
+    const from = this.seatOf(token);
+    if (!from) return { ok: false, error: "not seated" };
+    const player = this.seats[from]!;
+    this.seats[from] = null;
+    this.watchers.set(token, player);
+    this.changed(`${player.name} left ${from}; a robot plays it`);
+    this.step();
+    return { ok: true };
+  }
+
+  private beginRubber(): void {
+    this.rubber = newRubber(this.seed);
+    this.history = [];
+    this.score = null;
+    this.startDeal();
+  }
+
+  private startDeal(): void {
+    if (!this.rubber || this.rubber.rubberOver) return;
+    this.ticket += 1;
+    this.vulAtDeal = vulnerability(this.rubber);
+    this.hands = dealHands(shuffle(createDeck(), this.seed + this.rubber.dealNumber * 997), this.rubber.dealer);
+    this.auction = createAuction(this.rubber.dealer);
+    this.play = null;
+    this.score = null;
+    this.phase = "shuffle";
+    this.changed();
+    this.wait(this.pacing.shuffleMs, () => {
+      this.phase = "bid";
+      this.changed();
+      this.step();
+    });
+  }
+
+  private wait(ms: number, fn: () => void): void {
+    const ticket = this.ticket;
+    this.clock.later(() => {
+      if (ticket !== this.ticket) return;
+      fn();
+    }, ms);
+  }
+
+  /** The seat whose player decides now: declarer decides for dummy. */
+  private deciderOf(seat: Seat): Seat {
+    if (this.play && seat === this.play.dummy) return this.play.contract.declarer;
+    return seat;
+  }
+
+  /** True when a robot should make this seat's decision now. */
+  private robotDecides(seat: Seat): boolean {
+    const player = this.seats[seat];
+    if (!player) return true;
+    return player.awaySince !== null && this.clock.now() - player.awaySince >= this.pacing.graceMs;
+  }
+
+  covered(seat: Seat): boolean {
+    const player = this.seats[seat];
+    return !!player && player.awaySince !== null && this.clock.now() - player.awaySince >= this.pacing.graceMs;
+  }
+
+  /** Let a robot act if the turn is a robot's; otherwise wait for the player. */
+  private step(): void {
+    const turn = this.currentTurn();
+    if (!turn) return;
+    this.ticket += 1;
+    const decider = this.deciderOf(turn);
+    if (!this.robotDecides(decider)) {
+      const player = this.seats[decider]!;
+      if (player.awaySince !== null) {
+        // Come back and look again when the grace period runs out.
+        const left = this.pacing.graceMs - (this.clock.now() - player.awaySince);
+        this.wait(Math.max(0, left) + 5, () => {
+          this.changed();
+          this.step();
+        });
+      }
+      return;
+    }
+    if (this.phase === "bid") {
+      this.wait(this.pacing.callMs, () => this.robotCall());
+      return;
+    }
+    this.wait(20, () => this.robotCard());
+  }
+
+  private currentTurn(): Seat | null {
+    if (this.phase === "bid" && this.auction && !this.auction.finished) return turnOf(this.auction);
+    if (this.phase === "play" && this.play && !this.play.finished) return this.play.turn;
+    return null;
+  }
+
+  private robotCall(): void {
+    if (this.phase !== "bid" || !this.auction || !this.hands || !this.vulAtDeal) return;
+    const seat = turnOf(this.auction);
+    let call: Call;
+    try {
+      call = chooseCall(seat, this.hands[seat], this.auction, this.vulAtDeal);
+      if (!isLegalCall(this.auction, call)) call = { type: "pass" };
+    } catch {
+      call = { type: "pass" };
+    }
+    this.applyCallNow(call);
+  }
+
+  private humanCall(seat: Seat, call: Call): ActResult {
+    if (this.phase !== "bid" || !this.auction) return { ok: false, error: "not bidding now" };
+    if (turnOf(this.auction) !== seat) return { ok: false, error: "not your turn" };
+    if (!isCall(call) || !isLegalCall(this.auction, call)) return { ok: false, error: "illegal call" };
+    this.applyCallNow(call);
+    return { ok: true };
+  }
+
+  private applyCallNow(call: Call): void {
+    this.auction = applyCall(this.auction!, call);
+    this.changed();
+    if (this.auction.finished) this.beginPlay();
+    else this.step();
+  }
+
+  private beginPlay(): void {
+    if (!this.auction || !this.hands || !this.vulAtDeal) return;
+    const contract = contractOf(this.auction);
+    if (!contract) {
+      this.finishDeal(scoreDeal({ contract: null, tricksWonByDeclarer: 0, hands: this.hands, vulnerable: this.vulAtDeal }));
+      return;
+    }
+    this.play = startPlay(contract, this.hands);
+    this.phase = "play";
+    this.changed();
+    this.step();
+  }
+
+  private robotCard(): void {
+    if (this.phase !== "play" || !this.play) return;
+    const position = this.play;
+    const started = this.clock.now();
+    const card = this.safeRobotCard(position);
+    const rest = Math.max(0, this.pacing.cardMs - (this.clock.now() - started));
+    this.wait(rest, () => {
+      if (this.phase !== "play" || this.play !== position || !card) return;
+      this.applyCardNow(card);
+    });
+  }
+
+  private safeRobotCard(play: PlayState): Card | null {
+    const legal = legalPlays(play);
+    if (legal.length === 0) return null;
+    try {
+      const opening = play.tricks.length === 0 && play.currentTrick.length === 0;
+      const hint = opening && this.auction ? leadHint(this.auction, play.openingLeader) : null;
+      const bidding = this.auction && this.vulAtDeal ? { auction: this.auction, vul: this.vulAtDeal } : null;
+      const card = chooseCardBySampling(playerView(play), hint, SERVER_SAMPLER, bidding);
+      if (legal.some((candidate) => sameCard(candidate, card))) return card;
+    } catch {
+      /* The table must not stop if a robot offers a card it cannot play. */
+    }
+    return legal[0] ?? null;
+  }
+
+  private humanCard(seat: Seat, raw: Card): ActResult {
+    if (this.phase !== "play" || !this.play) return { ok: false, error: "not playing now" };
+    if (this.deciderOf(this.play.turn) !== seat) return { ok: false, error: "not your turn" };
+    if (!isCard(raw)) return { ok: false, error: "no such card" };
+    const card = this.play.hands[this.play.turn].find((candidate) => sameCard(candidate, raw));
+    if (!card || !legalPlays(this.play).some((candidate) => sameCard(candidate, card))) {
+      return { ok: false, error: "illegal card" };
+    }
+    this.applyCardNow(card);
+    return { ok: true };
+  }
+
+  private applyCardNow(card: Card): void {
+    const before = this.play!.tricks.length;
+    this.play = applyPlay(this.play!, card);
+    if (this.play.tricks.length === before) {
+      this.changed();
+      this.step();
+      return;
+    }
+    // Leave the full trick on the table for a moment before it is gathered.
+    this.phase = "resolve";
+    this.ticket += 1;
+    this.changed();
+    this.wait(this.pacing.trickMs, () => {
+      const play = this.play!;
+      if (play.finished) {
+        this.finishDeal(
+          scoreDeal({
+            contract: play.contract,
+            tricksWonByDeclarer: declarerTrickCount(play),
+            hands: this.hands!,
+            vulnerable: this.vulAtDeal!,
+            partscore: this.rubber?.below,
+          }),
+        );
+        return;
+      }
+      this.phase = "play";
+      this.changed();
+      this.step();
+    });
+  }
+
+  private finishDeal(score: DealScore): void {
+    if (!this.rubber || !this.auction) return;
+    this.ticket += 1;
+    const before = totals(this.rubber);
+    const games = this.rubber.nsGames + this.rubber.ewGames;
+    this.rubber = applyDeal(this.rubber, score);
+    const after = totals(this.rubber);
+    this.score = score;
+    this.history.push({
+      deal: this.history.length + 1,
+      dealer: this.auction.dealer,
+      text: score.resultText,
+      ns: after.NS - before.NS,
+      ew: after.EW - before.EW,
+      game: this.rubber.nsGames + this.rubber.ewGames > games,
+    });
+    this.phase = this.rubber.rubberOver ? "done" : "result";
+    this.changed();
+  }
+
+  /** Which hands a seat may look at now. */
+  private openHands(viewer: Seat | null): Set<Seat> {
+    if (this.phase === "result" || this.phase === "done") return new Set(SEATS);
+    const open = new Set<Seat>();
+    if (!viewer) return open;
+    open.add(viewer);
+    if (this.play && (this.phase === "play" || this.phase === "resolve") && this.play.dummyVisible) open.add(this.play.dummy);
+    return open;
+  }
+
+  seatInfo(): SeatInfo[] {
+    return SEATS.map((seat) => {
+      const player = this.seats[seat];
+      return {
+        seat,
+        name: player ? player.name : null,
+        away: !!player && this.isAway(player),
+        covered: this.covered(seat),
+      };
+    });
+  }
+
+  /** Everything the holder of this seat may see, and nothing more. */
+  viewFor(viewer: Seat | null): TableView {
+    const open = this.openHands(viewer);
+    const mask = (hands: Record<Seat, Card[]>): Record<Seat, Card[]> => {
+      const out = {} as Record<Seat, Card[]>;
+      for (const seat of SEATS) out[seat] = open.has(seat) ? hands[seat].map((card) => ({ ...card })) : blank(hands[seat]);
+      return out;
+    };
+    return {
+      id: this.id,
+      version: this.version,
+      you: viewer,
+      phase: this.phase,
+      seats: this.seatInfo(),
+      rubber: this.rubber ? { ...this.rubber, seed: 0 } : null,
+      history: this.history.map((row) => ({ ...row })),
+      hands: this.hands ? mask(this.hands) : null,
+      auction: this.auction,
+      play: this.play ? { ...this.play, hands: mask(this.play.hands) } : null,
+      score: this.score,
+      vulAtDeal: this.vulAtDeal,
+      notice: this.notice,
+    };
+  }
+}
+
+function isSeat(value: unknown): value is Seat {
+  return typeof value === "string" && (SEATS as readonly string[]).includes(value);
+}
+
+function isCall(value: unknown): value is Call {
+  if (!value || typeof value !== "object") return false;
+  const call = value as Record<string, unknown>;
+  if (call.type === "pass" || call.type === "double" || call.type === "redouble") return true;
+  return (
+    call.type === "bid" &&
+    Number.isInteger(call.level) &&
+    (call.level as number) >= 1 &&
+    (call.level as number) <= 7 &&
+    ["C", "D", "H", "S", "NT"].includes(call.strain as string)
+  );
+}
+
+function isCard(value: unknown): value is Card {
+  if (!value || typeof value !== "object") return false;
+  const card = value as Record<string, unknown>;
+  return ["C", "D", "H", "S"].includes(card.suit as string) && Number.isInteger(card.rank) && (card.rank as number) >= 2 && (card.rank as number) <= 14;
+}
+
+/** Check an action that came over the network before the table sees it. */
+export function parseAction(raw: unknown): TableAction | null {
+  if (!raw || typeof raw !== "object") return null;
+  const action = raw as Record<string, unknown>;
+  switch (action.type) {
+    case "start":
+    case "next":
+    case "new":
+    case "end":
+    case "leave":
+      return { type: action.type };
+    case "sit":
+      return isSeat(action.seat) ? { type: "sit", seat: action.seat } : null;
+    case "call":
+      return isCall(action.call) ? { type: "call", call: action.call } : null;
+    case "card":
+      return isCard(action.card) ? { type: "card", card: { suit: action.card.suit, rank: action.card.rank } } : null;
+    default:
+      return null;
+  }
+}
+
+export { isSeat };

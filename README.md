@@ -13,6 +13,19 @@ npm run build
 
 `npm test` runs the engine suite (deal, auction, play, rubber scoring, and robot legality). `npm run dev` opens the table.
 
+## Playing with friends
+
+The solo game above needs no server and stays the default. **Play with friends** on the first page makes a table on a small game server (`server/`) and gives a link to send. Each friend opens the link, picks a nickname, and takes a free seat; robots play every empty seat, so one to four people can play. Anyone seated can deal, and a player may move to another empty seat before the first deal.
+
+The server deals and keeps the cards. Each page is sent only what its seat may see: its own hand, dummy once the opening lead is made, and all four hands after the deal. The seed stays on the server, since it would reveal the deal. Views come over server-sent events, with polling every two seconds if a proxy holds the stream back. A page that reloads takes its seat back with a token kept in the browser. If a player drops off, their turn waits 30 seconds, and then a robot plays for them until they are back. Each player sees the table turned so they sit at the bottom, with the real compass seats on the labels.
+
+```bash
+npm run server                 # build the page and serve it with the table server on :8080
+npx vite-node server/smoke.ts -- http://localhost:8080   # play a test deal through the API
+```
+
+The **Deploy the table server to Instabox** workflow (`.github/workflows/instabox.yml`) copies the server and page to an existing Instabox machine, starts it, publishes the port as a public https link, and plays a test deal through that link. It uses the `INSTABOX_API_KEY` secret and never creates a machine. The link it prints opens the game straight from the server; from GitHub Pages, paste it under **Play with friends** as the game server.
+
 ## The coach
 
 When a call or card is yours, **Suggest** shows what the robots would do in your seat and why (`src/engine/ai/coach.ts`). For a call, that means your points and shape and what the call shows under Agreement. For a card, it means the trick it wins or gives up, the tricks still needed, who has shown out, and the trumps still out. In the last ten tricks it also gives the share of sampled layouts in which the card makes or defeats the contract, and the next best card. It decides from your hand, dummy, the auction and the cards played, exactly as a robot would in your chair, and never from a hidden hand.
