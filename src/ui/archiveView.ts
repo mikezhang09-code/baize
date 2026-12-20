@@ -4,6 +4,7 @@ import type { Card, Seat, Side } from "../engine/types";
 import { canPlayFrom, parseCall, positionAt, stepCount, type DealRecord } from "./archive";
 import { copy, fill, type Lang } from "./i18n";
 import type { Model } from "./model";
+import { practiceCanStart } from "../online/protocol";
 import { whyText } from "./why";
 
 function esc(value: string): string {
@@ -34,6 +35,12 @@ function dateOf(record: DealRecord, lang: Lang): string {
   return when.toLocaleString(lang === "zh" ? "zh-CN" : "en-GB", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
+/** A past deal's name: its seed in the solo game, its rubber at an online table. */
+function dealTitle(lang: Lang, record: DealRecord): string {
+  const text = copy(lang);
+  return record.rubber ? fill(text.onlineDealLine, { r: record.rubber, n: record.dealNumber }) : fill(text.pastDealLine, { n: record.dealNumber, seed: record.seed });
+}
+
 /** The past-deals sheet: the list, or one deal being stepped through. */
 export function archiveOverlay(model: Model, tableBusy: boolean, confirmClear: boolean): string {
   if (model.replay) {
@@ -41,33 +48,35 @@ export function archiveOverlay(model: Model, tableBusy: boolean, confirmClear: b
     if (record) return replaySheet(model, record, model.replay.step, tableBusy);
   }
   const text = copy(model.lang);
+  // At an online table the list is the table's own deals, kept by the server: they can be replayed and downloaded, not removed.
+  const online = !!model.online;
   const note = model.archiveNote ? `<p class="key-status error" role="status">${esc(model.archiveNote)}</p>` : "";
   const rows = model.archive.length
     ? `<ul class="past-deals">${model.archive
         .map(
           (record) => `<li>
         <div class="past-deal-text">
-          <b>${esc(fill(text.pastDealLine, { n: record.dealNumber, seed: record.seed }))}</b>
+          <b>${esc(dealTitle(model.lang, record))}</b>
           <span>${esc(record.result)}</span>
-          <small>${esc(fill(text.pastDealDelta, { date: dateOf(record, model.lang), ns: signed(record.delta.NS), ew: signed(record.delta.EW) }))}</small>
+          <small>${esc(online ? fill(text.onlineDealDelta, { ns: signed(record.delta.NS), ew: signed(record.delta.EW) }) : fill(text.pastDealDelta, { date: dateOf(record, model.lang), ns: signed(record.delta.NS), ew: signed(record.delta.EW) }))}</small>
         </div>
         <div class="past-deal-actions">
           <button type="button" class="primary" data-action="replay-open" data-id="${esc(record.id)}">${esc(text.replay)}</button>
           <button type="button" data-action="archive-json" data-id="${esc(record.id)}">${esc(text.downloadJson)}</button>
-          <button type="button" data-action="archive-delete" data-id="${esc(record.id)}">${esc(text.deleteDeal)}</button>
+          ${online ? "" : `<button type="button" data-action="archive-delete" data-id="${esc(record.id)}">${esc(text.deleteDeal)}</button>`}
         </div>
       </li>`,
         )
         .join("")}</ul>`
-    : `<p>${esc(text.noPastDeals)}</p>`;
+    : `<p>${esc(online ? text.onlineNoDeals : text.noPastDeals)}</p>`;
   return `<div class="overlay"><article class="sheet archive-sheet">
-    <p class="eyebrow">${esc(text.pastDealsEyebrow)}</p>
+    <p class="eyebrow">${esc(online ? text.onlineDealsEyebrow : text.pastDealsEyebrow)}</p>
     <h2>${esc(text.pastDeals)}</h2>
     ${rows}
     ${note}
     <div class="sheet-actions">
-      <label class="file-button">${esc(text.openJson)}<input id="archive-file" type="file" accept="application/json,.json" /></label>
-      ${model.archive.length ? `<button type="button" data-action="archive-clear">${esc(confirmClear ? text.clearAllConfirm : text.clearAll)}</button>` : ""}
+      ${online ? "" : `<label class="file-button">${esc(text.openJson)}<input id="archive-file" type="file" accept="application/json,.json" /></label>`}
+      ${model.archive.length && !online ? `<button type="button" data-action="archive-clear">${esc(confirmClear ? text.clearAllConfirm : text.clearAll)}</button>` : ""}
       <button type="button" data-action="close-archive">${esc(model.phase === "intro" ? text.close : text.backToTable)}</button>
     </div>
   </article></div>`;
@@ -138,13 +147,25 @@ function replaySheet(model: Model, record: DealRecord, step: number, tableBusy: 
   const why = step === 0 ? null : step <= record.calls.length ? record.whys?.calls[step - 1] : record.whys?.cards[step - record.calls.length - 1];
   const whyHtml = why ? `<p class="replay-why"><b>${esc(text.whyLabel)}:</b> ${esc(whyText(model.lang, why))}</p>` : "";
   const playable = canPlayFrom(record, step);
-  const blocked = playable && tableBusy && !model.practice;
+  let blocked = playable && tableBusy && !model.practice;
+  let label = text.playFromHere;
+  let helpText = blocked ? text.playFromHereWait : text.playFromHereHelp;
+  const view = model.online?.view;
+  if (model.online) {
+    // At an online table the whole table plays on from here, once the deal in hand is over.
+    label = text.tablePlayFromHere;
+    const seated = !!view && view.you !== null;
+    const between = !!view && practiceCanStart(view.phase);
+    blocked = !seated || !between;
+    helpText = !seated ? text.tablePlayWatch : !between ? text.tablePlayWait : text.tablePlayHelp;
+  }
   const button = playable
-    ? `<button type="button" class="primary" data-action="play-from-here" ${blocked ? "disabled" : ""}>${esc(text.playFromHere)}</button>`
+    ? `<button type="button" class="primary" data-action="play-from-here" ${blocked ? "disabled" : ""}>${esc(label)}</button>`
     : "";
-  const help = playable ? `<p class="field-help">${esc(blocked ? text.playFromHereWait : text.playFromHereHelp)}</p>` : "";
+  const help = playable ? `<p class="field-help">${esc(helpText)}</p>` : "";
+  const note = model.archiveNote ? `<p class="key-status error" role="status">${esc(model.archiveNote)}</p>` : "";
   return `<div class="overlay"><article class="sheet archive-sheet replay-sheet">
-    <p class="eyebrow">${esc(fill(text.pastDealLine, { n: record.dealNumber, seed: record.seed }))}</p>
+    <p class="eyebrow">${esc(dealTitle(model.lang, record))}</p>
     <h2>${esc(record.result)}</h2>
     <p>${esc(fill(text.dealerVul, { dealer: seatName(model.lang, record.dealer), vul: vulName(model.lang, record.vulnerable) }))}</p>
     <div class="replay-controls">
@@ -158,6 +179,7 @@ function replaySheet(model: Model, record: DealRecord, step: number, tableBusy: 
     ${trickHtml}
     ${whyHtml}
     ${help}
+    ${note}
     <div class="sheet-actions">
       ${button}
       <button type="button" data-action="archive-json" data-id="${esc(record.id)}">${esc(text.downloadJson)}</button>

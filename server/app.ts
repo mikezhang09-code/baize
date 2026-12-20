@@ -103,6 +103,7 @@ export interface App {
  *   GET  /api/tables/:id/seats                           who sits where, before joining
  *   GET  /api/tables/:id/view?token=                     one view, for pages that poll
  *   GET  /api/tables/:id/events?token=                   event stream of views
+ *   GET  /api/tables/:id/deals?token=                    the table's finished deals, to replay
  *   GET  /api/health
  */
 export function createApp(options: AppOptions = {}): App {
@@ -267,6 +268,15 @@ export function createApp(options: AppOptions = {}): App {
     if (verb === "view" && method === "GET") {
       table.touch(token);
       sendJson(res, 200, table.viewFor(seat, token));
+      return;
+    }
+    if (verb === "deals" && method === "GET") {
+      const deals = table.dealsFor(token);
+      if (!deals) {
+        sendJson(res, 409, { error: "past deals open again after the practice deal" });
+        return;
+      }
+      sendJson(res, 200, { deals });
       return;
     }
     if (verb === "events" && method === "GET") {

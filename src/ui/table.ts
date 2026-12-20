@@ -19,7 +19,7 @@ import { activeLessons } from "./tutorial";
 import { clearRubber, loadRubber, saveRubber } from "./saved";
 import { dealFileName, dealMarkdown } from "./dealRecord";
 import { parseWhyLog } from "./why";
-import { cleanServer, createTable, forgetLastTable, lastTable, saveLastTable, peekSeats, ServerError, type ServerPause, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
+import { cleanServer, createTable, fetchDeals, forgetLastTable, lastTable, saveLastTable, peekSeats, ServerError, type ServerPause, defaultServer, joinTable, linkFromUrl, rememberServer, saveName, savedName, savedToken, saveToken, sendAction, shareUrl, soloUrl, TableFeed, type LinkStatus, type TableLink } from "../online/client";
 import type { TableAction, TableView } from "../online/protocol";
 import { toScreen } from "../online/rotate";
 import { swapAskedOfMe, tableShareUrl } from "./onlineView";
@@ -1002,8 +1002,8 @@ function findRecord(id: string | undefined): DealRecord | null {
   return model.archive.find((record) => record.id === id) ?? null;
 }
 
-function openArchive(replay: { id: string; step: number } | null = null): void {
-  model.archive = loadArchive();
+function openArchive(replay: { id: string; step: number } | null = null, records: DealRecord[] = loadArchive()): void {
+  model.archive = records;
   model.archiveOpen = true;
   model.replay = replay;
   model.archiveNote = null;
@@ -1032,7 +1032,8 @@ function stepReplay(to: string): void {
 function archiveAction(action: string | undefined, target: HTMLElement): boolean {
   switch (action) {
     case "open-archive":
-      openArchive();
+      if (model.online) void openTableDeals(null);
+      else openArchive();
       return true;
     case "close-archive":
       closeReading();
@@ -1364,10 +1365,32 @@ function onlineAction(action: string | undefined, target: HTMLElement): boolean 
     case "download":
       downloadOnlineDeal();
       return true;
-    case "start":
-    case "play-from-here":
-    case "practice-again":
     case "replay-latest":
+      void openTableDeals("latest");
+      return true;
+    case "replay-practice": {
+      const practice = online.view?.practice;
+      void openTableDeals(practice ? { id: practice.deal, step: practice.step } : null);
+      return true;
+    }
+    case "play-from-here": {
+      const record = model.replay ? findRecord(model.replay.id) : null;
+      if (record && model.replay) void askTablePractice(record.id, model.replay.step);
+      return true;
+    }
+    case "practice-again": {
+      const practice = online.view?.practice;
+      if (practice) void act({ type: "practice", deal: practice.deal, step: practice.step });
+      return true;
+    }
+    case "online-practice-stop":
+      void act({ type: "practice-stop" });
+      return true;
+    case "online-request-answer":
+      void act({ type: "practice-answer", accept: target.dataset.accept === "1" });
+      return true;
+    case "start":
+    case "practice-leave":
       // The solo game's own controls do nothing at an online table.
       return true;
     default:
@@ -1528,14 +1551,61 @@ function startFeed(link: TableLink, token: string): void {
   feed.start();
 }
 
-async function act(action: TableAction): Promise<void> {
+async function act(action: TableAction): Promise<string | null> {
   const online = model.online;
-  if (!online?.token) return;
+  if (!online?.token) return null;
   const problem = await sendAction(online.link, online.token, action);
-  if (model.online !== online) return;
+  if (model.online !== online) return null;
   const error = !problem ? null : problem.pause === "resting" ? onlineText().resting : problem.pause === "waking" ? onlineText().stillWaking : problem.message;
   online.error = error;
   if (error && !model.coachSettings) paint();
+  return error;
+}
+
+/**
+ * Open the table's own past deals, read from the server: the list, the newest deal,
+ * or one deal at a given step.
+ */
+async function openTableDeals(target: "latest" | { id: string; step: number } | null): Promise<void> {
+  const online = model.online;
+  if (!online?.token) return;
+  let records: DealRecord[];
+  try {
+    const raw = await fetchDeals(online.link, online.token);
+    records = raw.map(parseRecord).filter((record): record is DealRecord => record !== null);
+  } catch (error) {
+    if (model.online !== online) return;
+    const message = error instanceof Error ? error.message : String(error);
+    online.error = /practice deal/.test(message) ? onlineText().dealsBusy : pauseMessage(error) ?? message;
+    paint();
+    return;
+  }
+  if (model.online !== online) return;
+  online.error = null;
+  const replay =
+    target === "latest"
+      ? records[0]
+        ? { id: records[0].id, step: 0 }
+        : null
+      : target && records.some((record) => record.id === target.id)
+        ? target
+        : null;
+  openArchive(replay, records);
+}
+
+/** Ask the table to play a past deal again from this step. The sheet stays open if the server says no. */
+async function askTablePractice(id: string, step: number): Promise<void> {
+  model.archiveNote = null;
+  const error = await act({ type: "practice", deal: id, step });
+  if (!model.online) return;
+  if (error) {
+    model.archiveNote = error;
+    paint();
+    return;
+  }
+  model.archiveOpen = false;
+  model.replay = null;
+  paint();
 }
 
 function cardsPlayed(view: { play: { tricks: unknown[]; currentTrick: unknown[] } | null }): number {
@@ -1570,8 +1640,19 @@ function applyView(view: TableView): void {
   model.whys = parseWhyLog(view.whys) ?? emptyWhyLog();
   model.phase = view.phase;
   const newDeal = view.phase === "shuffle" && oldPhase !== "shuffle";
+  // Back from a practice deal: the real deal's result is there to open again, not pushed up.
+  if (before?.practice && !view.practice) {
+    model.sheetOpen = false;
+    model.reviewTrick = 0;
+  }
   if (newDeal) {
     tableAudio.shuffle();
+    // A practice deal starts for everyone: the past-deals sheet closes so nobody holds all four hands of it.
+    if (view.practice) {
+      model.archiveOpen = false;
+      model.replay = null;
+      model.archiveNote = null;
+    }
     model.selected = null;
     model.reviewTrick = 0;
     model.sheetOpen = false;

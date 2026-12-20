@@ -14,7 +14,7 @@ import type { Model } from "./model";
 import { playbookOverlay } from "./playbook";
 import { tutorialOverlay } from "./tutorial";
 import { turnFor, type Turn } from "../online/rotate";
-import { friendsOverlay, lobbyPage, occupantLabel, onlineHeaderNote, seatsOverlay, tableShareUrl } from "./onlineView";
+import { friendsOverlay, lobbyPage, occupantLabel, onlineDealName, onlineHeaderNote, onlinePracticeResultOverlay, requestOverlay, seatsOverlay, tableShareUrl } from "./onlineView";
 
 /**
  * At a table shared online the view is turned so the player sits at the bottom. While
@@ -761,6 +761,7 @@ function resultTitle(model: Model): string {
 
 function resultOverlay(model: Model): string {
   if (model.practice) return practiceResultOverlay(model, resultTitle(model));
+  if (model.online?.view?.practice) return onlinePracticeResultOverlay(model, resultTitle(model));
   if (!model.sheetOpen || (model.phase !== "result" && model.phase !== "done") || !model.rubber) return "";
   if (model.phase === "result" && !model.score) return "";
   const text = copy(model.lang);
@@ -777,7 +778,7 @@ function resultOverlay(model: Model): string {
     ${honorLine(model)}
     <p class="running">${esc(fill(text.rubberTotal, { ns: total.NS, ew: total.EW }))}</p>
     ${diagram(model)}
-    <div class="sheet-actions">${rubberNote}${model.online ? `<button type="button" data-action="online-seats-open">${esc(text.changeSeat)}</button>` : ""}${model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}${model.score && model.archive.length && !model.online ? `<button type="button" data-action="replay-latest">${esc(text.replayThis)}</button>` : ""}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
+    <div class="sheet-actions">${rubberNote}${model.online ? `<button type="button" data-action="online-seats-open">${esc(text.changeSeat)}</button>` : ""}${model.score ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}${model.score && (model.online ? (model.online.view?.deals ?? 0) > 0 : model.archive.length) ? `<button type="button" data-action="replay-latest">${esc(text.replayThis)}</button>` : ""}<button type="button" data-action="close-result">${esc(text.lookAtTable)}</button></div>
   </div></div>`;
 }
 
@@ -831,6 +832,8 @@ export function renderApp(model: Model): string {
   turned = online?.view ? turnFor(online.view.you) : null;
   const overlays = model.friends
     ? friendsOverlay(model)
+    : online?.view?.request && online.view.phase !== "lobby"
+    ? requestOverlay(model)
     : model.coachSettings
     ? coachOverlay(model)
     : model.archiveOpen
@@ -853,9 +856,18 @@ export function renderApp(model: Model): string {
     return `${intro(model)}${overlays}`;
   }
   const total = totals(model.rubber);
-  const practising = !!model.practice;
+  const tablePractice = online?.view?.practice ?? null;
+  const practising = !!model.practice || !!tablePractice;
+  // Past deals open between deals, and during a real deal; not while the table practises one, whose original shows every hand.
+  const dealsOpen = online ? !tablePractice || model.phase === "result" : true;
   const brandLine = online
-    ? [fill(text.tableLine, { id: online.link.table }), onlineHeaderNote(model)].filter(Boolean).join(" · ")
+    ? [
+        fill(text.tableLine, { id: online.link.table }),
+        tablePractice ? `${text.practiceBadge} · ${onlineDealName(model.lang, tablePractice.rubber, tablePractice.dealNumber)}` : "",
+        onlineHeaderNote(model),
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : model.practice
     ? `${text.practiceBadge} · ${fill(text.pastDealLine, { n: model.practice.record.dealNumber, seed: model.practice.record.seed })}`
     : fill(text.seedLine, { seed: model.seed });
@@ -867,12 +879,14 @@ export function renderApp(model: Model): string {
         <button type="button" class="home-button" data-action="${online ? "online-solo" : "home"}" title="${esc(text.homeTitle)}">${esc(text.home)}</button>
         <button type="button" class="lang-switch" data-action="lang">${esc(text.langSwitch)}</button>
         <button type="button" data-action="sound">${model.muted ? esc(text.soundOff) : esc(text.soundOn)}</button>
-        ${practising ? `<button type="button" class="primary" data-action="practice-leave">${esc(text.practiceLeave)}</button>` : ""}
+        ${model.practice ? `<button type="button" class="primary" data-action="practice-leave">${esc(text.practiceLeave)}</button>` : ""}
+        ${tablePractice && online?.view?.you ? `<button type="button" class="primary" data-action="online-practice-stop">${esc(model.phase === "result" ? text.practiceLeave : text.practiceStop)}</button>` : ""}
         ${model.phase === "result" && !practising ? `<button type="button" data-action="next">${esc(text.nextDeal)}</button>` : ""}
         ${(model.phase === "result" || model.phase === "done") && !model.sheetOpen ? `<button type="button" data-action="show-result">${esc(text.showResult)}</button>` : ""}
         ${(model.phase === "result" || model.phase === "done") && model.score && !practising ? `<button type="button" data-action="download">${esc(text.downloadDeal)}</button>` : ""}
         ${online ? `<button type="button" data-action="online-seats-open">${esc(text.seatsButton)}</button>` : ""}
-        ${online ? `<button type="button" data-action="online-copy" title="${esc(tableShareUrl(model))}">${esc(online.copied ? text.copied : text.invite)}</button>` : `<button type="button" data-action="open-archive">${esc(text.pastDeals)}</button>`}
+        ${online ? `<button type="button" data-action="online-copy" title="${esc(tableShareUrl(model))}">${esc(online.copied ? text.copied : text.invite)}</button>` : ""}
+        ${dealsOpen ? `<button type="button" data-action="open-archive">${esc(text.pastDeals)}</button>` : ""}
         <button type="button" data-action="open-tutorial">${esc(text.tutorial)}</button>
         <button type="button" data-action="open-play-lesson">${esc(text.playLesson)}</button>
         <button type="button" data-action="open-playbook">${esc(text.playbook)}</button>

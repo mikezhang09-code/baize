@@ -217,6 +217,26 @@ export interface Copy {
   declineSwap: string;
   swapAsk: string;
   swapWaiting: string;
+  tablePlayFromHere: string;
+  tablePlayHelp: string;
+  tablePlayWait: string;
+  tablePlayWatch: string;
+  onlineDealsEyebrow: string;
+  onlineNoDeals: string;
+  onlineDealLine: string;
+  onlineDealDelta: string;
+  dealsBusy: string;
+  practiceAskTitle: string;
+  practiceAsk: string;
+  stopAskTitle: string;
+  stopAsk: string;
+  practiceFromStart: string;
+  practiceFromCall: string;
+  practiceFromCard: string;
+  requestWaiting: string;
+  agreeRequest: string;
+  notNowRequest: string;
+  practiceStop: string;
   nextHere: string;
   movingTo: string;
   partnerTag: string;
@@ -445,6 +465,26 @@ const EN: Copy = {
   declineSwap: "No thanks",
   swapAsk: "{name} asks to change seats with you. You would sit {seat}.",
   swapWaiting: "Waiting for {name} to answer your request to change seats.",
+  tablePlayFromHere: "Play from here with the table",
+  tablePlayHelp: "Practice for the whole table: same cards, everyone plays on from this point. The other players at the table have to agree, and the rubber score stays as it is.",
+  tablePlayWait: "You can start this once the deal on the table is finished.",
+  tablePlayWatch: "Only players in a seat can start this.",
+  onlineDealsEyebrow: "This table's last 20 deals",
+  onlineNoDeals: "Finished deals at this table appear here.",
+  onlineDealLine: "Rubber {r}, deal {n}",
+  onlineDealDelta: "North-South {ns}, East-West {ew}",
+  dealsBusy: "The table's past deals open again after the practice deal.",
+  practiceAskTitle: "Play a deal again?",
+  practiceAsk: "{name} asks the table to play deal {n} of rubber {r} again, {from}. The rubber score stays as it is.",
+  stopAskTitle: "Stop the practice deal?",
+  stopAsk: "{name} asks to stop this practice deal and go back to the rubber.",
+  practiceFromStart: "from the start",
+  practiceFromCall: "from call {n}",
+  practiceFromCard: "from trick {trick}, card {n}",
+  requestWaiting: "Waiting for {names} to agree.",
+  agreeRequest: "Agree",
+  notNowRequest: "Not now",
+  practiceStop: "Stop practice",
   nextHere: "{name} sits here from the next deal",
   movingTo: "You sit {seat} when this deal ends.",
   partnerTag: "your partner",
@@ -673,6 +713,26 @@ const ZH: Copy = {
   declineSwap: "不换",
   swapAsk: "{name} 想和你换座，你会坐到{seat}。",
   swapWaiting: "等 {name} 回复你的换座请求。",
+  tablePlayFromHere: "全桌从这里开始打",
+  tablePlayHelp: "全桌练习：同样的牌，大家从这一步接着打。在座的其他玩家要同意，盘分不变。",
+  tablePlayWait: "等桌上这副牌打完才能开始。",
+  tablePlayWatch: "坐下的玩家才能发起。",
+  onlineDealsEyebrow: "这张牌桌最近 20 副牌",
+  onlineNoDeals: "这张牌桌打完的牌会出现在这里。",
+  onlineDealLine: "第 {r} 局 第 {n} 副",
+  onlineDealDelta: "南北 {ns}，东西 {ew}",
+  dealsBusy: "练习打完后才能再看往期牌局。",
+  practiceAskTitle: "再打一次？",
+  practiceAsk: "{name} 提议全桌把第 {r} 局第 {n} 副再打一次，{from}。盘分不变。",
+  stopAskTitle: "停止练习？",
+  stopAsk: "{name} 提议停止这副练习，回到正局。",
+  practiceFromStart: "从头打",
+  practiceFromCall: "从第 {n} 个叫品打起",
+  practiceFromCard: "从第 {trick} 墩第 {n} 张牌打起",
+  requestWaiting: "等 {names} 同意。",
+  agreeRequest: "同意",
+  notNowRequest: "先不",
+  practiceStop: "停止练习",
   nextHere: "{name} 从下一副起坐这里",
   movingTo: "这副牌结束后你会坐到{seat}。",
   partnerTag: "你的搭档",

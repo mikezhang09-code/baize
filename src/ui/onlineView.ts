@@ -257,3 +257,81 @@ export function friendsOverlay(model: Model): string {
     </div>
   </article></div>`;
 }
+
+/** Where a practice deal starts, in words: the start, a call, or a card of a trick. */
+export function practiceFrom(lang: Lang, step: number, calls: number): string {
+  const text = copy(lang);
+  if (step <= 0) return text.practiceFromStart;
+  if (step < calls) return fill(text.practiceFromCall, { n: step + 1 });
+  const index = step - calls;
+  return fill(text.practiceFromCard, { trick: Math.floor(index / 4) + 1, n: (index % 4) + 1 });
+}
+
+/** A past deal at an online table, named by its rubber and deal. */
+export function onlineDealName(lang: Lang, rubber: number, dealNumber: number): string {
+  return fill(copy(lang).onlineDealLine, { r: rubber, n: dealNumber });
+}
+
+/** True when this player is asked to agree to the table's waiting request. */
+export function requestAskedOfMe(view: TableView | null | undefined): boolean {
+  return !!view?.request && view.you !== null && view.request.waiting.includes(view.you);
+}
+
+/**
+ * A player asked the table to play a past deal again, or to stop a practice deal. The
+ * others in a seat agree or say not now; the asker can take it back; watchers just see it.
+ */
+export function requestOverlay(model: Model): string {
+  const online = model.online;
+  const view = online?.view;
+  const request = view?.request;
+  if (!online || !view || !request) return "";
+  const text = copy(model.lang);
+  const what =
+    request.kind === "practice"
+      ? fill(text.practiceAsk, {
+          name: request.name,
+          r: request.rubber ?? 1,
+          n: request.dealNumber ?? 1,
+          from: practiceFrom(model.lang, request.step ?? 0, request.calls ?? 0),
+        })
+      : fill(text.stopAsk, { name: request.name });
+  const names = request.waiting.map((seat) => view.seats.find((info) => info.seat === seat)?.name ?? compassName(model.lang, seat));
+  const waiting = names.length ? `<p class="online-status">${esc(fill(text.requestWaiting, { names: names.join(", ") }))}</p>` : "";
+  let actions = "";
+  if (view.you === request.by) {
+    actions = `<button type="button" data-action="online-request-answer" data-accept="0">${esc(text.takeBack)}</button>`;
+  } else if (requestAskedOfMe(view)) {
+    actions = `<button type="button" class="primary" data-action="online-request-answer" data-accept="1">${esc(text.agreeRequest)}</button>
+      <button type="button" data-action="online-request-answer" data-accept="0">${esc(text.notNowRequest)}</button>`;
+  }
+  return `<div class="overlay"><article class="sheet coach-sheet request-sheet">
+    <p class="eyebrow">${esc(fill(text.tableLine, { id: view.id }))}</p>
+    <h2>${esc(request.kind === "practice" ? text.practiceAskTitle : text.stopAskTitle)}</h2>
+    <p>${esc(what)}</p>
+    ${waiting}
+    ${online.error ? `<p class="online-error">${esc(online.error)}</p>` : ""}
+    ${actions ? `<div class="sheet-actions">${actions}</div>` : ""}
+  </article></div>`;
+}
+
+/** The result sheet after the table played a past deal again: this time against the original. */
+export function onlinePracticeResultOverlay(model: Model, resultText: string): string {
+  const view = model.online?.view;
+  const practice = view?.practice;
+  if (!practice || !model.sheetOpen || model.phase !== "result") return "";
+  const text = copy(model.lang);
+  const seated = view.you !== null;
+  return `<div class="overlay"><div class="sheet result-sheet">
+    <p class="eyebrow">${esc(`${text.practiceTitle} · ${onlineDealName(model.lang, practice.rubber, practice.dealNumber)}`)}</p>
+    <h2>${esc(fill(text.practiceNow, { result: resultText }))}</h2>
+    <p class="delta">${esc(fill(text.practiceOriginal, { result: practice.original }))}</p>
+    ${model.online?.error ? `<p class="online-error">${esc(model.online.error)}</p>` : ""}
+    <div class="sheet-actions">
+      ${seated ? `<button type="button" class="primary" data-action="practice-again">${esc(text.practiceAgain)}</button>` : ""}
+      <button type="button" data-action="replay-practice">${esc(text.replayOriginal)}</button>
+      <button type="button" data-action="close-result">${esc(text.lookAtTable)}</button>
+      ${seated ? `<button type="button" data-action="online-practice-stop">${esc(text.practiceLeave)}</button>` : ""}
+    </div>
+  </div></div>`;
+}

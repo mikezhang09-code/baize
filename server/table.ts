@@ -7,6 +7,7 @@ import { createDeck, dealHands, sameCard, shuffle } from "../src/engine/cards";
 import { applyPlay, declarerTrickCount, legalPlays, playerView, startPlay } from "../src/engine/play";
 import { abandonRubber, applyDeal, newRubber, totals, vulnerability } from "../src/engine/rubber";
 import { scoreDeal } from "../src/engine/scoring";
+import { ARCHIVE_LIMIT, buildRecord, canPlayFrom, positionAt, type DealRecord } from "../src/ui/archive";
 import {
   SEATS,
   type AuctionState,
@@ -23,10 +24,12 @@ import {
   HIDDEN_CARD,
   type OnlineHistoryRow,
   type OnlinePhase,
+  practiceCanStart,
   type SeatInfo,
   type SeatOffer,
   seatsCanMove,
   type TableAction,
+  type TableRequest,
   type TableView,
 } from "../src/online/protocol";
 
@@ -67,6 +70,32 @@ interface Player {
   pending: Seat | null;
   /** When the seat was picked: the first to pick a seat gets it. */
   pendingAt: number;
+}
+
+/** The table as it stood when a practice deal began, to go back to afterwards. */
+interface Stash {
+  phase: OnlinePhase;
+  hands: Record<Seat, Card[]> | null;
+  auction: AuctionState | null;
+  play: PlayState | null;
+  score: DealScore | null;
+  vulAtDeal: Record<Side, boolean> | null;
+  whys: WhyLog;
+}
+
+interface Practice {
+  record: DealRecord;
+  step: number;
+  stash: Stash;
+}
+
+interface Request {
+  kind: "practice" | "stop";
+  by: Seat;
+  deal?: DealRecord;
+  step?: number;
+  /** Seats that have said yes, the asker's included. */
+  agreed: Set<Seat>;
 }
 
 export type ActResult = { ok: true } | { ok: false; error: string };
@@ -118,6 +147,14 @@ export class Table {
   /** Bumped whenever the table moves on, so a wait that was scheduled earlier does nothing. */
   private ticket = 0;
   private listeners = new Set<() => void>();
+  /** Finished deals at this table, newest first, to replay and to play again. */
+  private deals: DealRecord[] = [];
+  /** Which rubber at this table, from 1, so past deals can be told apart. */
+  private rubberNumber = 0;
+  /** Set while the table plays a past deal again. Nothing it does reaches the rubber. */
+  private practice: Practice | null = null;
+  /** A practice or stop request waiting for the other players. */
+  private request: Request | null = null;
 
   constructor(
     id: string,
@@ -224,6 +261,8 @@ export class Table {
     this.seats[seat] = player;
     player.pending = null;
     this.dropOffers(from ?? null, seat);
+    // Who has to agree changed, so a waiting request is asked again by whoever wants it.
+    this.request = null;
   }
 
   private dropOffers(...seats: (Seat | null)[]): void {
@@ -285,6 +324,12 @@ export class Table {
     if (wasAway === away) return;
     player.awaySince = away ? this.clock.now() : null;
     this.changed();
+    // A player whose page closed no longer holds up a request, once they count as away.
+    if (away && this.request) {
+      this.clock.later(() => {
+        if (this.request && !this.recheckRequest()) this.changed();
+      }, 6_100);
+    }
     // A player who left in their turn gets a grace period, then a robot plays for them.
     this.step();
   }
@@ -306,6 +351,19 @@ export class Table {
     }
     if (seat === null) return { ok: false, error: "watchers cannot play" };
     switch (action.type) {
+      case "practice":
+        return this.askPractice(seat, action.deal, action.step);
+      case "practice-answer":
+        return this.answerRequest(seat, action.accept);
+      case "practice-stop":
+        return this.askStop(seat);
+      default:
+        break;
+    }
+    if (this.practice && (action.type === "next" || action.type === "new" || action.type === "end")) {
+      return { ok: false, error: "go back to the rubber first" };
+    }
+    switch (action.type) {
       case "start":
         if (this.phase !== "lobby") return { ok: false, error: "already started" };
         this.beginRubber();
@@ -322,6 +380,7 @@ export class Table {
       case "end":
         if (!this.rubber || this.rubber.rubberOver || this.phase === "lobby") return { ok: false, error: "not now" };
         this.ticket += 1;
+        this.request = null;
         this.rubber = abandonRubber(this.rubber);
         const ender = this.seats[seat]!.name;
         this.phase = "done";
@@ -398,6 +457,7 @@ export class Table {
     const answerer = this.seats[offer.to]!;
     this.seats[offer.from] = answerer;
     this.seats[offer.to] = asker;
+    this.request = null;
     asker.pending = null;
     answerer.pending = null;
     this.dropOffers(offer.from, offer.to);
@@ -415,12 +475,15 @@ export class Table {
     player.pending = null;
     this.watchers.set(token, player);
     this.dropOffers(from);
+    this.request = null;
     this.changed(`${player.name} left ${from}; a robot plays it`);
     this.step();
     return { ok: true };
   }
 
   private beginRubber(): void {
+    this.rubberNumber += 1;
+    this.request = null;
     this.rubber = newRubber(this.seed);
     this.history = [];
     this.score = null;
@@ -432,6 +495,7 @@ export class Table {
     this.ticket += 1;
     const seated = this.settleSeats();
     this.offers = [];
+    this.request = null;
     this.vulAtDeal = vulnerability(this.rubber);
     this.hands = dealHands(shuffle(createDeck(), this.seed + this.rubber.dealNumber * 997), this.rubber.dealer);
     this.auction = createAuction(this.rubber.dealer);
@@ -613,7 +677,7 @@ export class Table {
             tricksWonByDeclarer: declarerTrickCount(play),
             hands: this.hands!,
             vulnerable: this.vulAtDeal!,
-            partscore: this.rubber?.below,
+            partscore: this.practice ? this.practice.record.partscore : this.rubber?.below,
           }),
         );
         return;
@@ -627,11 +691,21 @@ export class Table {
   private finishDeal(score: DealScore): void {
     if (!this.rubber || !this.auction) return;
     this.ticket += 1;
+    if (this.practice) {
+      // Practice never reaches the rubber, the score pad or the table's past deals.
+      this.score = score;
+      this.phase = "result";
+      this.changed(this.settleSeats());
+      return;
+    }
     const before = totals(this.rubber);
+    const dealNumber = this.rubber.dealNumber;
+    const partscore = { ...this.rubber.below };
     const games = this.rubber.nsGames + this.rubber.ewGames;
     this.rubber = applyDeal(this.rubber, score);
     const after = totals(this.rubber);
     this.score = score;
+    this.keepDeal(score.resultText, dealNumber, partscore, before, after);
     this.history.push({
       deal: this.history.length + 1,
       dealer: this.auction.dealer,
@@ -642,6 +716,198 @@ export class Table {
     });
     this.phase = this.rubber.rubberOver ? "done" : "result";
     this.changed(this.settleSeats());
+  }
+
+  /** Keep a finished deal for the table to replay. The game goes on if this fails. */
+  private keepDeal(
+    result: string,
+    dealNumber: number,
+    partscore: Record<Side, number>,
+    before: Record<Side, number>,
+    after: Record<Side, number>,
+  ): void {
+    if (!this.hands || !this.auction || !this.vulAtDeal) return;
+    try {
+      const record = buildRecord({
+        // The table's seed would reveal the deals still to come, so records carry none.
+        seed: 0,
+        dealNumber,
+        hands: this.hands,
+        auction: this.auction,
+        play: this.play,
+        vulnerable: this.vulAtDeal,
+        partscore,
+        result,
+        before,
+        after,
+        savedAt: new Date(this.clock.now()),
+        whys: { calls: Array.from(this.whys.calls, (why) => why ?? null), cards: Array.from(this.whys.cards, (why) => why ?? null) },
+      });
+      record.id = `r${this.rubberNumber}d${dealNumber}`;
+      record.rubber = this.rubberNumber;
+      this.deals = [record, ...this.deals.filter((other) => other.id !== record.id)].slice(0, ARCHIVE_LIMIT);
+    } catch {
+      /* a deal that cannot be kept is still a finished deal */
+    }
+  }
+
+  /**
+   * The table's past deals, newest first, for anyone at the table. Null while a practice
+   * deal is being played, since the original shows every hand of it.
+   */
+  dealsFor(token: string): DealRecord[] | null {
+    if (this.seatOf(token) === undefined) return null;
+    if (this.practice && !practiceCanStart(this.phase)) return null;
+    return this.deals.map((record) => JSON.parse(JSON.stringify(record)) as DealRecord);
+  }
+
+  /** Players in a seat with their page open: the ones who have to agree to a request. */
+  private voters(): Seat[] {
+    return SEATS.filter((seat) => {
+      const player = this.seats[seat];
+      return !!player && !this.isAway(player);
+    });
+  }
+
+  private nameAt(seat: Seat): string {
+    return this.seats[seat]?.name ?? seat;
+  }
+
+  /** Ask the table to play a past deal again from a call or card. Alone at the table, it starts at once. */
+  private askPractice(seat: Seat, id: string, step: number): ActResult {
+    if (!practiceCanStart(this.phase)) return { ok: false, error: "a past deal is played again between deals" };
+    const record = this.deals.find((entry) => entry.id === id);
+    if (!record) return { ok: false, error: "no such deal" };
+    if (!Number.isInteger(step) || !canPlayFrom(record, step)) return { ok: false, error: "play cannot start there" };
+    if (this.request && this.request.by !== seat) return { ok: false, error: "another request is waiting for an answer" };
+    this.request = { kind: "practice", by: seat, deal: record, step, agreed: new Set([seat]) };
+    return this.settleRequest(`${this.nameAt(seat)} asks to play rubber ${record.rubber ?? 1} deal ${record.dealNumber} again`);
+  }
+
+  /** Stop a practice deal. Once it is finished that is at once; during it the others have to agree. */
+  private askStop(seat: Seat): ActResult {
+    if (!this.practice) return { ok: false, error: "no practice deal" };
+    if (practiceCanStart(this.phase)) {
+      this.endPractice(`${this.nameAt(seat)} took the table back to the rubber`);
+      return { ok: true };
+    }
+    if (this.request && this.request.by !== seat) return { ok: false, error: "another request is waiting for an answer" };
+    this.request = { kind: "stop", by: seat, agreed: new Set([seat]) };
+    return this.settleRequest(`${this.nameAt(seat)} asks to stop the practice deal`);
+  }
+
+  /** Agree to the waiting request, or turn it down. The asker can take it back. */
+  private answerRequest(seat: Seat, accept: boolean): ActResult {
+    const request = this.request;
+    if (!request) return { ok: false, error: "no request" };
+    if (!accept) {
+      this.request = null;
+      this.changed(seat === request.by ? `${this.nameAt(seat)} took back the request` : `${this.nameAt(seat)} said not now`);
+      return { ok: true };
+    }
+    if (request.agreed.has(seat)) return { ok: true };
+    request.agreed.add(seat);
+    return this.settleRequest(`${this.nameAt(seat)} agreed`);
+  }
+
+  /** Carry out the request once everyone who has to agree has, otherwise show who is still asked. */
+  private settleRequest(notice: string): ActResult {
+    if (!this.recheckRequest()) this.changed(notice);
+    return { ok: true };
+  }
+
+  /** True when the request was carried out. */
+  private recheckRequest(): boolean {
+    const request = this.request;
+    if (!request) return false;
+    if (this.voters().some((seat) => !request.agreed.has(seat))) return false;
+    this.request = null;
+    if (request.kind === "practice") {
+      if (!practiceCanStart(this.phase)) return false;
+      this.startPractice(request.deal!, request.step!);
+    } else {
+      if (!this.practice) return false;
+      this.endPractice("The table went back to the rubber");
+    }
+    return true;
+  }
+
+  /**
+   * Play a past deal again: the same hands, everything before the chosen call or card as
+   * it happened, then the players and robots from there. The rubber waits untouched.
+   */
+  private startPractice(record: DealRecord, step: number): void {
+    let position;
+    try {
+      position = positionAt(record, step);
+    } catch {
+      return;
+    }
+    this.ticket += 1;
+    const stash: Stash = this.practice?.stash ?? {
+      phase: this.phase,
+      hands: this.hands,
+      auction: this.auction,
+      play: this.play,
+      score: this.score,
+      vulAtDeal: this.vulAtDeal,
+      whys: this.whys,
+    };
+    this.practice = { record, step, stash };
+    const seated = this.settleSeats();
+    this.offers = [];
+    this.request = null;
+    this.hands = position.hands;
+    this.auction = position.auction;
+    this.play = position.play;
+    this.score = null;
+    this.vulAtDeal = { ...record.vulnerable };
+    const calls = Math.min(step, record.calls.length);
+    this.whys = {
+      calls: (record.whys?.calls ?? []).slice(0, calls),
+      cards: (record.whys?.cards ?? []).slice(0, Math.max(0, step - record.calls.length)),
+    };
+    this.phase = "shuffle";
+    const label = `Practice: rubber ${record.rubber ?? 1} deal ${record.dealNumber} again`;
+    this.changed(seated ? `${label} · ${seated}` : label);
+    this.wait(this.pacing.shuffleMs, () => {
+      this.phase = this.play ? "play" : "bid";
+      this.changed();
+      this.step();
+    });
+  }
+
+  /** Put the table back exactly as it was before the practice deal. */
+  private endPractice(notice: string): void {
+    const practice = this.practice;
+    if (!practice) return;
+    this.ticket += 1;
+    const stash = practice.stash;
+    this.practice = null;
+    this.request = null;
+    this.phase = stash.phase;
+    this.hands = stash.hands;
+    this.auction = stash.auction;
+    this.play = stash.play;
+    this.score = stash.score;
+    this.vulAtDeal = stash.vulAtDeal;
+    this.whys = stash.whys;
+    const seated = this.settleSeats();
+    this.changed(seated ? `${notice} · ${seated}` : notice);
+  }
+
+  private requestView(): TableRequest | null {
+    const request = this.request;
+    if (!request) return null;
+    const waiting = this.voters().filter((seat) => !request.agreed.has(seat));
+    const deal = request.deal;
+    return {
+      kind: request.kind,
+      by: request.by,
+      name: this.nameAt(request.by),
+      ...(deal ? { deal: deal.id, rubber: deal.rubber ?? 1, dealNumber: deal.dealNumber, step: request.step, calls: deal.calls.length } : {}),
+      waiting,
+    };
   }
 
   /** Which hands a seat may look at now. */
@@ -692,6 +958,18 @@ export class Table {
       notice: this.notice,
       pending: token ? (this.playerOf(token)?.pending ?? null) : null,
       offers: this.offers.map((offer) => ({ ...offer })),
+      deals: this.deals.length,
+      practice: this.practice
+        ? {
+            deal: this.practice.record.id,
+            rubber: this.practice.record.rubber ?? 1,
+            dealNumber: this.practice.record.dealNumber,
+            step: this.practice.step,
+            calls: this.practice.record.calls.length,
+            original: this.practice.record.result,
+          }
+        : null,
+      request: this.requestView(),
     };
   }
 }
@@ -736,6 +1014,14 @@ export function parseAction(raw: unknown): TableAction | null {
       return isSeat(action.seat) ? { type: "swap", seat: action.seat } : null;
     case "swap-answer":
       return isSeat(action.seat) && typeof action.accept === "boolean" ? { type: "swap-answer", seat: action.seat, accept: action.accept } : null;
+    case "practice-stop":
+      return { type: "practice-stop" };
+    case "practice":
+      return typeof action.deal === "string" && action.deal.length <= 40 && Number.isInteger(action.step) && (action.step as number) >= 0 && (action.step as number) <= 200
+        ? { type: "practice", deal: action.deal, step: action.step as number }
+        : null;
+    case "practice-answer":
+      return typeof action.accept === "boolean" ? { type: "practice-answer", accept: action.accept } : null;
     case "call":
       return isCall(action.call) ? { type: "call", call: action.call } : null;
     case "card":

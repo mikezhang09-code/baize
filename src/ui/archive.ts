@@ -43,6 +43,8 @@ export interface DealRecord {
   after: Record<Side, number>;
   /** Why the robots made each call and card, when the deal kept it. Older records have none. */
   whys?: WhyLog;
+  /** Set for a deal played at an online table: which rubber at that table. Such a record has no seed. */
+  rubber?: number;
 }
 
 export interface RecordInput {
@@ -189,6 +191,7 @@ export function parseRecord(value: unknown): DealRecord | null {
   if (!Array.isArray(r.calls) || !r.calls.every((c) => typeof c === "string")) return null;
   if (!Array.isArray(r.cards) || !r.cards.every((c) => typeof c === "string")) return null;
   const record = r as DealRecord;
+  if ("rubber" in record && !(Number.isInteger(record.rubber) && record.rubber! >= 1)) delete record.rubber;
   // The reasons are a nicety: a record whose reasons cannot be read is kept without them.
   if ("whys" in record) {
     const whys = parseWhyLog(record.whys);

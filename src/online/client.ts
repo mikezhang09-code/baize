@@ -252,6 +252,16 @@ export function peekSeats(link: TableLink, onPause: (pause: ServerPause) => void
   return withWake(() => request<SeatsPeek>(`${link.server}/api/tables/${link.table}/seats`), onPause);
 }
 
+/** The table's finished deals, newest first, as the server keeps them. The page checks each one. */
+export async function fetchDeals(link: TableLink, token: string): Promise<unknown[]> {
+  const reply = await withWake(
+    () => request<{ deals?: unknown }>(`${link.server}/api/tables/${link.table}/deals?token=${encodeURIComponent(token)}`),
+    () => {},
+    { waitMs: 20_000 },
+  );
+  return Array.isArray(reply.deals) ? reply.deals : [];
+}
+
 /** What went wrong with an action: the server's refusal, or the server pausing. */
 export interface ActionProblem {
   message: string;

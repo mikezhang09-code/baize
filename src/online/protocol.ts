@@ -40,6 +40,43 @@ export interface OnlineHistoryRow {
   game: boolean;
 }
 
+/** A past deal the table is playing again, from a chosen call or card. It never counts in the rubber. */
+export interface TablePractice {
+  /** The record being played again, from the table's past deals. */
+  deal: string;
+  rubber: number;
+  dealNumber: number;
+  /** Calls and cards kept from the original before the table took over. */
+  step: number;
+  /** Calls in the original auction, to word where play restarted. */
+  calls: number;
+  /** The original result, to compare with. */
+  original: string;
+}
+
+/**
+ * One player asks the table to play a past deal again, or to stop a practice deal
+ * early. Every other player in a seat with their page open has to agree.
+ */
+export interface TableRequest {
+  kind: "practice" | "stop";
+  by: Seat;
+  name: string;
+  /** For a practice request: which deal and from where. */
+  deal?: string;
+  rubber?: number;
+  dealNumber?: number;
+  step?: number;
+  calls?: number;
+  /** Seats that still have to agree. */
+  waiting: Seat[];
+}
+
+/** A table plays a past deal again only between deals, so nobody loses a hand in progress. */
+export function practiceCanStart(phase: OnlinePhase): boolean {
+  return phase === "result" || phase === "done";
+}
+
 export interface TableView {
   id: string;
   /** Goes up with every change, so a page can drop an older view that arrives late. */
@@ -72,6 +109,12 @@ export interface TableView {
   pending?: Seat | null;
   /** Open requests to change seats. */
   offers?: SeatOffer[];
+  /** How many finished deals the table keeps to replay. They are read with their own request. */
+  deals?: number;
+  /** Set while the table plays a past deal again. */
+  practice?: TablePractice | null;
+  /** A request that waits for the other players to agree. */
+  request?: TableRequest | null;
 }
 
 /** Who sits where, for the page that is about to join, before it has a seat. */
@@ -91,7 +134,10 @@ export type TableAction =
   | { type: "sit"; seat: Seat }
   | { type: "swap"; seat: Seat }
   | { type: "swap-answer"; seat: Seat; accept: boolean }
-  | { type: "leave" };
+  | { type: "leave" }
+  | { type: "practice"; deal: string; step: number }
+  | { type: "practice-answer"; accept: boolean }
+  | { type: "practice-stop" };
 
 export interface JoinRequest {
   name: string;
