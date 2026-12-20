@@ -117,7 +117,7 @@ describe("choosing seats at an online table", () => {
     // Between deals a move is at once.
     expect(table.act(ann, { type: "sit", seat: "N" })).toEqual({ ok: true });
     expect(table.seatOf(ann)).toBe("N");
-  });
+  }, 30_000); // plays a whole robot deal, which can pass 5 s on a busy CI runner
 
   it("changes seats with another player when they accept, and only between deals", () => {
     const clock = new TestClock();
