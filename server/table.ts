@@ -261,6 +261,16 @@ export class Table {
     }
   }
 
+  /**
+   * People at this table right now: a page holds a stream open, or polled or dropped
+   * off within the last two minutes. Watchers count too. A deploy waits while any are here.
+   */
+  presentCount(): number {
+    const now = this.clock.now();
+    const players = [...SEATS.map((seat) => this.seats[seat]).filter((p): p is Player => !!p), ...this.watchers.values()];
+    return players.filter((player) => player.links > 0 || (player.awaySince !== null && now - player.awaySince < 120_000)).length;
+  }
+
   private isAway(player: Player): boolean {
     return player.links === 0 && player.awaySince !== null && this.clock.now() - player.awaySince > 6_000;
   }

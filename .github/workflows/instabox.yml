@@ -3,6 +3,8 @@ name: Deploy the table server to Instabox
 # Puts the game server for "Play with friends" on an existing Instabox machine, starts
 # it, publishes its port as a public https link, and plays a test deal through that
 # link. The API key comes from the INSTABOX_API_KEY secret and is never printed.
+# It runs by itself after a push to main that changes the game, and skips the deploy
+# while anyone is at a table, since a restart closes every table.
 # It uses a machine that already exists; it never creates one or changes the plan.
 
 on:
@@ -16,8 +18,10 @@ on:
         description: "Port the server listens on inside the machine"
         required: false
         default: "8080"
+  # Every push to main that changes the game redeploys, unless someone is at a table
+  # (see "Leave a game in progress alone" below). A run by hand always deploys.
   push:
-    branches: [claude/online-play]
+    branches: [main]
     paths:
       - "server/**"
       - "src/**"
@@ -115,7 +119,28 @@ jobs:
           done
           echo "The machine did not wake up"; exit 1
 
+      - name: Leave a game in progress alone
+        id: live
+        if: github.event_name == 'push'
+        env:
+          M: ${{ steps.machine.outputs.name }}
+        run: |
+          # A restart closes every table, so a push waits for an empty server. The
+          # server counts people with a page open or who dropped off in the last two minutes.
+          probe="node -e \"fetch('http://127.0.0.1:$PORT/api/health').then(r=>r.json()).then(j=>console.log('PLAYERS='+(j.players??0))).catch(()=>console.log('PLAYERS=0'))\""
+          out=$(instabox exec "$M" -- "$probe" 2>&1 || true)
+          echo "$out"
+          players=$(printf '%s\n' "$out" | grep -oE 'PLAYERS=[0-9]+' | tail -n 1 | cut -d= -f2)
+          players=${players:-0}
+          if [ "$players" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$players player(s) at a table, so the server was not redeployed. Run this workflow by hand to deploy anyway."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Copy the server to the machine and start it
+        if: steps.live.outputs.skip != 'true'
         env:
           M: ${{ steps.machine.outputs.name }}
         run: |
@@ -136,6 +161,7 @@ jobs:
           fi
 
       - name: Publish the port
+        if: steps.live.outputs.skip != 'true'
         id: publish
         env:
           M: ${{ steps.machine.outputs.name }}
@@ -153,6 +179,7 @@ jobs:
           echo "Public link: $url"
 
       - name: Play a test deal through the public link
+        if: steps.live.outputs.skip != 'true'
         env:
           URL: ${{ steps.publish.outputs.url }}
         run: npx vite-node server/smoke.ts -- "$URL"
@@ -162,6 +189,7 @@ jobs:
         env:
           URL: ${{ steps.publish.outputs.url }}
           M: ${{ steps.machine.outputs.name }}
+          SKIPPED: ${{ steps.live.outputs.skip }}
         run: |
           {
             echo "### Baize table server"
@@ -169,4 +197,5 @@ jobs:
             echo "- Machine: ${M:-unknown}"
             echo "- Server link: ${URL:-not published}"
             if [ -n "$URL" ]; then echo "- Play with friends: ${URL}/"; fi
+            if [ "$SKIPPED" = "true" ]; then echo "- Not redeployed: someone was at a table. Run this workflow by hand to deploy anyway."; fi
           } >> "$GITHUB_STEP_SUMMARY"

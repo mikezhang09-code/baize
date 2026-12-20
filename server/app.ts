@@ -201,7 +201,10 @@ export function createApp(options: AppOptions = {}): App {
       return;
     }
     if (parts[1] === "health" && method === "GET") {
-      sendJson(res, 200, { ok: true, tables: tables.size, time: clock.now() });
+      // "players" counts people at a table right now; the deploy workflow waits while it is above 0.
+      let players = 0;
+      for (const table of tables.values()) players += table.presentCount();
+      sendJson(res, 200, { ok: true, tables: tables.size, players, time: clock.now() });
       return;
     }
     if (parts[1] !== "tables") {

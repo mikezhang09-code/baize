@@ -251,3 +251,20 @@ describe("online table", () => {
     expect(parseAction("start")).toBeNull();
   });
 });
+
+describe("people at the table, for the deploy check", () => {
+  it("counts open pages and recent drop-offs, and forgets a table everyone left", () => {
+    const clock = new TestClock();
+    const { table, mike, ann } = seatedTable(clock);
+    expect(table.presentCount()).toBe(2);
+    table.link(ann, false);
+    // Ann just dropped off: she may be back in a moment, so she still counts.
+    clock.advance(60_000);
+    expect(table.presentCount()).toBe(2);
+    clock.advance(61_000);
+    expect(table.presentCount()).toBe(1);
+    table.link(mike, false);
+    clock.advance(121_000);
+    expect(table.presentCount()).toBe(0);
+  });
+});
