@@ -203,7 +203,7 @@ const PLAY: Record<PlayReason, Pair> = {
   "lead-toward": ["Leads toward the high cards in the other hand, to take a finesse.", "向另一手的大牌出牌，准备飞牌。"],
   "cash-winner": ["Cashes a winner.", "兑现一个赢张。"],
   "cross-to-winners": ["Crosses to the other hand to reach its winners.", "过桥到另一手，去兑现那边的赢张。"],
-  "develop-suit": ["Leads a side suit to set up extra tricks.", "领出一门边花，树立更多赢墩。"],
+  "develop-suit": ["Leads a suit to set up extra tricks.", "领出一门花色，树立更多赢墩。"],
   "partner-winning": ["Partner is already winning the trick, so it saves its good cards.", "同伴已经在赢这一墩，所以留着好牌。"],
   "second-hand": ["Second hand low, unless it can take a sure winner.", "第二家出小，除非能拿下稳赢的一墩。"],
   "second-hand-ruff": ["Second hand ruffs: partner can’t be counted on to win this trick.", "第二家将吃：不能指望同伴赢这一墩。"],

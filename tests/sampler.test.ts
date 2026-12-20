@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { boardConditions, boardHands } from "../bench/match";
 import { chooseCall } from "../src/engine/ai/bid";
-import { chooseCard, leadHint } from "../src/engine/ai/playCard";
+import { chooseCard, leadHint, PLAY_RULES } from "../src/engine/ai/playCard";
 import { chooseCardBySampling, DEFAULT_SAMPLER, sampleLayouts, type Layout } from "../src/engine/ai/sampler";
 import { applyCall, contractOf, createAuction, turnOf } from "../src/engine/auction";
 import { cardKey } from "../src/engine/cards";
@@ -30,8 +30,17 @@ function boardAtTrick(seed: number, board: number, trick: number): PlayState | n
 
 describe("sampled double-dummy play", () => {
   it("cashes the defenders' last winner where the rules switched suits", () => {
-    // Benchmark seed 1, board 1: 3NT by East. South's 8♠ is the last spade out.
-    const state = boardAtTrick(1, 1, 10)!;
+    // Benchmark seed 1, board 1: 3NT by East. South's 8♠ is the last spade out. The position
+    // comes from declarer's play before it kept its stoppers and chose its suit by length.
+    const saved = { ...PLAY_RULES };
+    Object.assign(PLAY_RULES, { keepStopper: false, developBestSuit: false });
+    const state = (() => {
+      try {
+        return boardAtTrick(1, 1, 10)!;
+      } finally {
+        Object.assign(PLAY_RULES, saved);
+      }
+    })();
     expect(state.turn).toBe("S");
     const view = playerView(state);
     expect(cardKey(chooseCard(view))).toBe("H7");

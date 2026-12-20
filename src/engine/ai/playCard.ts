@@ -57,6 +57,10 @@ export const PLAY_RULES = {
   letPartnerWin: true,
   /** With nine or more cards missing a lone queen (eleven missing the king), play for the drop. */
   playForDrop: true,
+  /** In notrump, declarer keeps its last stopper in a suit the opponents still hold several cards of. */
+  keepStopper: true,
+  /** In notrump, declarer sets up the suit that promises the most tricks, leading high from the short hand. */
+  developBestSuit: true,
 };
 
 /**
@@ -233,9 +237,88 @@ function cashingLead(mine: Card[], other: Card[], played: Card[], trump: Suit | 
     }
     const top = highest(my);
     const beaten = [...outstanding].some((rank) => rank > top.rank);
-    if (!beaten) return top;
+    if (beaten) continue;
+    if (!trump && PLAY_RULES.keepStopper && lastStopper(mine, other, suit, outstanding)) continue;
+    return top;
   }
   return null;
+}
+
+/**
+ * In notrump, cashing this suit's top card would leave our side with no card the
+ * opponents cannot beat, while they keep three or more cards of it: once they get in,
+ * they run the suit (the Q from A Q 6 after the A has gone, with J 10 3 still out).
+ */
+function lastStopper(mine: Card[], other: Card[], suit: Suit, outstanding: Set<number>): boolean {
+  if (outstanding.size < 3) return false;
+  const ours = [...ofSuit(mine, suit), ...ofSuit(other, suit)].map((card) => card.rank).sort((a, b) => b - a);
+  // After the cash, our next card must still beat everything out, or the suit is theirs.
+  const next = ours[1];
+  if (next === undefined) return true;
+  return [...outstanding].some((rank) => rank > next);
+}
+
+/**
+ * Tricks a suit should bring in if declarer keeps leading it from the top, and the
+ * tricks given up on the way: each round our best card meets theirs, and the losers
+ * on both sides follow with their lowest cards. Even splits and entries are assumed.
+ */
+function suitPotential(state: PlayerView, mine: Card[], other: Card[], suit: Suit): { won: number; lost: number } {
+  const us = [...ofSuit(mine, suit), ...ofSuit(other, suit)].map((card) => card.rank).sort((a, b) => b - a);
+  const known = knownRanks(state, suit);
+  const them: number[] = [];
+  for (let rank = 14; rank >= 2; rank--) if (!known.has(rank)) them.push(rank);
+  const rounds = Math.max(ofSuit(mine, suit).length, ofSuit(other, suit).length);
+  let won = 0;
+  let lost = 0;
+  for (let round = 0; round < rounds && us.length > 0; round++) {
+    if (us[0]! > (them[0] ?? 0)) {
+      won += 1;
+      us.shift();
+      us.pop();
+      them.pop();
+      them.pop();
+    } else {
+      lost += 1;
+      them.shift();
+      them.pop();
+      us.pop();
+      us.pop();
+    }
+  }
+  return { won, lost };
+}
+
+/**
+ * Notrump declarer: set up the suit with the most tricks to come (K J 9 7 opposite
+ * Q 8 6 4 2, not Q J 4 opposite 9 5 2), playing the high cards from the short hand
+ * first so the long hand keeps its length. Null when no suit promises a trick, or the
+ * best one has no touching top cards to lead.
+ */
+function developBestSuit(state: PlayerView, mine: Card[], other: Card[], legal: Card[]): Card | null {
+  let best: { suit: Suit; won: number; lost: number } | null = null;
+  for (const suit of ["S", "H", "D", "C"] as Suit[]) {
+    if (!legal.some((card) => card.suit === suit)) continue;
+    const { won, lost } = suitPotential(state, mine, other, suit);
+    if (won === 0) continue;
+    if (!best || won > best.won || (won === best.won && lost < best.lost)) best = { suit, won, lost };
+  }
+  if (!best) return null;
+  const my = ofSuit(mine, best.suit);
+  const theirs = ofSuit(other, best.suit);
+  // Our touching top cards in the suit; cards already played count as part of the run.
+  const known = knownRanks(state, best.suit);
+  const ours = new Set([...my, ...theirs].map((card) => card.rank));
+  const run = new Set<number>();
+  for (let rank = Math.max(...ours); rank >= 2 && known.has(rank); rank--) if (ours.has(rank)) run.add(rank);
+  const myRun = my.filter((card) => run.has(card.rank));
+  const theirRun = theirs.filter((card) => run.has(card.rank));
+  // Only with touching top cards (K Q J, Q J 10): from a lone honour, leading it gives a cheap trick away.
+  if (myRun.length + theirRun.length < 2) return null;
+  // Partner's top cards in the short hand go first: lead low toward them.
+  if (theirRun.length > 0 && theirs.length < my.length) return lowest(my);
+  if (myRun.length > 0) return highest(myRun);
+  return lowest(my);
 }
 
 function chooseLead(state: PlayerView, seatHand: Card[], otherHand: Card[]): Card {
@@ -283,6 +366,10 @@ function chooseLead(state: PlayerView, seatHand: Card[], otherHand: Card[]): Car
     if (cash) return because("cash-winner", cash);
     const cross = leadToWinners(seatHand, otherHand, played, trump);
     if (cross) return because("cross-to-winners", cross);
+    if (!trump && PLAY_RULES.developBestSuit) {
+      const develop = developBestSuit(state, seatHand, otherHand, legal);
+      if (develop) return because("develop-suit", develop);
+    }
     return because("develop-suit", declarerFallback(seatHand, otherHand, trump, legal));
   }
 

@@ -572,4 +572,18 @@ describe("bidding in competition and toward slam", () => {
     expect(call.type).toBe("bid");
     expect(call).not.toMatchObject({ strain: "S" });
   });
+  it("in notrump keeps its last stopper and knocks out the ace of its long suit", () => {
+    // Deal 1 of seed 790510850: 2NT by West, which went down four.
+    const hands = {
+      N: parseCards("KS TS 8S 7S 3S AH 9D 7D 6D 2D 9C 8C 5C"),
+      E: parseCards("QS JS 4S QH 8H 6H 4H 2H QD JD 5D 7C 4C"),
+      S: parseCards("AS 6S TH 5H 3H AD 4D 3D KC JC TC 3C 2C"),
+      W: parseCards("9S 5S 2S KH JH 9H 7H KD TD 8D AC QC 6C"),
+    };
+    let state = startPlay({ level: 2, strain: "NT", declarer: "W", multiplier: 1 }, hands);
+    for (const code of "9C 4C KC AC".split(" ")) state = applyPlay(state, parseCards(code)[0]!);
+    // The Q♣ is West's last club stopper with J 10 3 out, and hearts give four tricks once
+    // the ace is gone: the K♥ from the short hand, not the Q♣ or a spade.
+    expect(chooseCard(state)).toEqual({ suit: "H", rank: 13 });
+  });
 });
