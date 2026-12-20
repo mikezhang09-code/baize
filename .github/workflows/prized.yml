@@ -1,0 +1,156 @@
+name: Deploy the table server to Prized
+
+# Puts the game server for "Play with friends" on the Prized box (dragonfruit by default)
+# and makes it public at https://baize.companyresearch.org through a Cloudflare Tunnel:
+#  1. Cloudflare: makes sure the tunnel "baize" exists, routes the hostname to the game
+#     server on the box, and points the hostname's DNS record at the tunnel.
+#  2. Prized: copies the game to the box and runs it and the tunnel as services there
+#     (deploy/prized/setup-box.sh), then plays a test deal through the public link.
+# Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, PRIZED_API_KEY. None is printed.
+# It runs by itself after a push to main that changes the game, and skips the restart
+# while anyone is at a table, since a restart closes every table. A run by hand always
+# deploys. It never creates or resizes a box or changes its pause settings.
+
+on:
+  workflow_dispatch:
+    inputs:
+      box:
+        description: "Prized box name"
+        required: false
+        default: "dragonfruit"
+      hostname:
+        description: "Public address"
+        required: false
+        default: "baize.companyresearch.org"
+      zone_id:
+        description: "Cloudflare zone ID of the domain (only if the run asks for it)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "src/**"
+      - "tests/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "deploy/prized/**"
+      - ".github/workflows/prized.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prized
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PRIZED_API_KEY: ${{ secrets.PRIZED_API_KEY }}
+      PRIZED_BOX: ${{ inputs.box || 'dragonfruit' }}
+      HOSTNAME_PUBLIC: ${{ inputs.hostname || 'baize.companyresearch.org' }}
+      PORT: "8080"
+    steps:
+      - name: Check the secrets
+        id: secrets
+        run: |
+          if [ -z "$PRIZED_API_KEY" ]; then
+            echo "has_prized=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::The PRIZED_API_KEY secret is missing, so only the Cloudflare side is set up."
+          else
+            echo "has_prized=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Leave a game in progress alone
+        id: live
+        if: github.event_name == 'push' && steps.secrets.outputs.has_prized == 'true'
+        run: |
+          # A restart closes every table, so a push waits for an empty server. The server
+          # counts people with a page open or who dropped off in the last two minutes.
+          out=$(node deploy/prized/prized.mjs exec "curl -fsS -m 5 http://127.0.0.1:$PORT/api/health || true" 30 2>&1 || true)
+          echo "$out"
+          players=$(printf '%s\n' "$out" | grep -oE '"players":[0-9]+' | tail -n 1 | cut -d: -f2)
+          players=${players:-0}
+          if [ "$players" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$players player(s) at a table, so the server was not redeployed. Run this workflow by hand to deploy anyway."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the page and the server
+        if: steps.live.outputs.skip != 'true'
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npm run server:build
+          mkdir -p bundle/public
+          cp server-dist/baize-server.mjs bundle/
+          cp -r dist/. bundle/public/
+          cp deploy/prized/setup-box.sh bundle/
+          echo "${GITHUB_SHA:0:7} $(date -u +%Y-%m-%dT%H:%MZ)" > bundle/VERSION
+          tar -czf baize.tgz -C bundle .
+          ls -la bundle baize.tgz
+
+      - name: Set up the Cloudflare tunnel and address
+        if: steps.live.outputs.skip != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ZONE_ID: ${{ inputs.zone_id }}
+          TOKEN_FILE: ${{ runner.temp }}/tunnel.env
+        run: node deploy/prized/cloudflare-tunnel.mjs
+
+      - name: Wake the box
+        if: steps.live.outputs.skip != 'true' && steps.secrets.outputs.has_prized == 'true'
+        run: node deploy/prized/prized.mjs wake
+
+      - name: Copy the game to the box and start it with the tunnel
+        if: steps.live.outputs.skip != 'true' && steps.secrets.outputs.has_prized == 'true'
+        env:
+          TOKEN_FILE: ${{ runner.temp }}/tunnel.env
+        run: |
+          node deploy/prized/prized.mjs exec 'mkdir -p ~/baize-upload && rm -rf ~/baize-upload/bundle ~/baize-upload/baize.tgz' 60
+          node deploy/prized/prized.mjs upload baize.tgz baize-upload/baize.tgz
+          node deploy/prized/prized.mjs put-file "$TOKEN_FILE" baize-upload/tunnel.env
+          rm -f "$TOKEN_FILE"
+          node deploy/prized/prized.mjs exec "set -e; mkdir -p ~/baize-upload/bundle; tar -xzf ~/baize-upload/baize.tgz -C ~/baize-upload/bundle; bash ~/baize-upload/bundle/setup-box.sh $PORT" 280
+
+      - name: Play a test deal through the public link
+        if: steps.live.outputs.skip != 'true' && steps.secrets.outputs.has_prized == 'true'
+        run: |
+          url="https://$HOSTNAME_PUBLIC"
+          for i in $(seq 1 24); do
+            code=$(curl -s -o /tmp/health.txt -w '%{http_code}' -m 20 "$url/api/health" || echo 000)
+            echo "Try $i: HTTP $code $(head -c 200 /tmp/health.txt 2>/dev/null)"
+            if [ "$code" = "200" ]; then break; fi
+            sleep 5
+          done
+          test "$code" = "200"
+          npx vite-node server/smoke.ts -- "$url"
+
+      - name: Summary
+        if: always()
+        env:
+          HAS_PRIZED: ${{ steps.secrets.outputs.has_prized }}
+          SKIPPED: ${{ steps.live.outputs.skip }}
+        run: |
+          {
+            echo "### Baize table server on Prized"
+            echo ""
+            echo "- Box: $PRIZED_BOX"
+            echo "- Play with friends: https://$HOSTNAME_PUBLIC/"
+            if [ "$HAS_PRIZED" != "true" ]; then echo "- The PRIZED_API_KEY secret is missing, so nothing was copied to the box."; fi
+            if [ "$SKIPPED" = "true" ]; then echo "- Not redeployed: someone was at a table. Run this workflow by hand to deploy anyway."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
