@@ -66,7 +66,8 @@ async function boxRecord() {
   const list = await call("GET", `${API}/boxes?live=1`);
   if (list.status !== 200) return { error: explain(list) };
   const boxes = Array.isArray(list.data) ? list.data : list.data?.boxes ?? list.data?.data ?? [];
-  const found = boxes.find((b) => b.name === box || b.id === box);
+  // A key limited to one box lists just that box, whatever its record calls the name.
+  const found = boxes.find((b) => b.name === box || b.id === box || b.slug === box) ?? (boxes.length === 1 ? boxes[0] : undefined);
   return found ? { box: found } : { error: `no box named ${box} among ${boxes.length}` };
 }
 
