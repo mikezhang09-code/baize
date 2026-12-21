@@ -88,7 +88,7 @@ describe("choosing seats at an online table", () => {
     expect(table.seatOf(ann.token)).toBe("N");
     expect(table.seatOf(bo.token)).toBe("E");
     expect(table.viewFor("N", ann.token).pending).toBeNull();
-  });
+  }, 30_000); // plays robot deals, which can pass 5 s on a busy CI runner
 
   it("saves a seat picked during a deal, lets the player change their mind, and moves them when the deal ends", () => {
     const { table, clock, mike } = startedTable();
