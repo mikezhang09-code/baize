@@ -9,8 +9,9 @@ name: Put the waking page in front of the table server
 # "Test with the box paused" pauses the box (only when nobody is on the server) and wakes
 # it again through the page.
 # Cloud Run: set the repository variable BAIZE_ORIGIN_URL to the service's https://….run.app
-# address and run this workflow, and the Worker sends the whole address to Cloud Run instead
-# of the Prized box. Clear the variable and run it again to go back to Prized.
+# address and run this workflow, and the Worker sends the whole address to Cloud Run, with
+# the Prized box as the fallback when Cloud Run doesn't answer. Clear the variable and run
+# it again to go back to Prized alone.
 
 on:
   workflow_dispatch:

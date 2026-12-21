@@ -150,14 +150,25 @@ describe("waking Worker sending the address to Cloud Run", () => {
     expect(cloudOrigin({ ORIGIN_URL: `${RUN}/` })).toBe(RUN);
   });
 
-  it("sends pages, actions and streams to Cloud Run with path and query, and never calls Prized", async () => {
-    const seen: { url: string; method: string; body: string; host: string | null }[] = [];
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-      const req = input as Request;
-      seen.push({ url: req.url, method: req.method, body: req.method === "POST" ? await req.text() : "", host: req.headers.get("x-forwarded-host") });
-      if (req.url.includes("/events")) return new Response("event: view\ndata: {}\n\n", { headers: { "content-type": "text/event-stream" } });
-      return Response.json({ ok: true });
+  /** Fake network: Cloud Run, the box (through the tunnel) and Prized's API. */
+  function fakeCloud(cloud: Handler, box: Handler, prized: Handler = () => new Response("{}", { status: 404 })) {
+    const seen: { where: string; url: string; method: string; body: string; host: string | null }[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(String(input), init);
+      const where = req.url.startsWith(RUN) ? "cloud" : req.url.startsWith("https://api.prized.dev/") ? "prized" : "box";
+      seen.push({ where, url: req.url, method: req.method, body: req.method === "POST" ? await req.clone().text() : "", host: req.headers.get("x-forwarded-host") });
+      if (where === "cloud") return cloud(req.url, { method: req.method });
+      if (where === "prized") return prized(req.url, { method: req.method });
+      return box(req.url, { method: req.method });
     });
+    return seen;
+  }
+
+  it("sends pages, actions and streams to Cloud Run with path and query, and never calls Prized", async () => {
+    const seen = fakeCloud(
+      (url) => (url.includes("/events") ? new Response("event: view\ndata: {}\n\n", { headers: { "content-type": "text/event-stream" } }) : Response.json({ ok: true })),
+      () => new Response("box", { status: 200 }),
+    );
     const page = await worker.fetch(new Request(`${HOST}/?table=abcd2345`), cloudEnv, ctx());
     expect(page.status).toBe(200);
     const action = await worker.fetch(
@@ -170,27 +181,74 @@ describe("waking Worker sending the address to Cloud Run", () => {
     expect(stream.headers.get("content-type")).toBe("text/event-stream");
     expect(seen.map((s) => s.url)).toEqual([`${RUN}/?table=abcd2345`, `${RUN}/api/tables/abcd2345/action`, `${RUN}/api/tables/abcd2345/events?token=t`]);
     expect(seen[1]!.body).toBe('{"token":"t"}');
-    expect(seen.every((s) => s.host === "baize.companyresearch.org")).toBe(true);
-    // No start page: the start path just says it is running.
-    const start = await worker.fetch(new Request(`${HOST}${START_PATH}`, { method: "POST", headers: { origin: HOST } }), cloudEnv, ctx());
-    expect(await start.json()).toEqual({ state: "running" });
-    expect(seen).toHaveLength(3);
+    expect(seen.every((s) => s.where === "cloud" && s.host === "baize.companyresearch.org")).toBe(true);
   });
 
-  it("passes the game server's own errors through, and answers a retryable 503 when Cloud Run fails", async () => {
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-      const req = input as Request;
-      if (req.url.includes("/missing")) return Response.json({ error: "no such table" }, { status: 404 });
-      return new Response("Service Unavailable", { status: 503, headers: { "content-type": "text/html" } });
-    });
-    const own = await worker.fetch(new Request(`${HOST}/api/tables/missing/view?token=t`), cloudEnv, ctx());
-    expect(own.status).toBe(404);
+  it("falls back to the box when Cloud Run fails, with the action's body intact", async () => {
+    const seen = fakeCloud(
+      () => new Response("Service Unavailable", { status: 503, headers: { "content-type": "text/html" } }),
+      () => Response.json({ id: "boxtable01", token: "t", seat: "S" }, { status: 201 }),
+    );
+    const made = await worker.fetch(new Request(`${HOST}/api/tables`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"name":"Mike"}' }), cloudEnv, ctx());
+    expect(made.status).toBe(201);
+    expect((await made.json()).id).toBe("boxtable01");
+    expect(seen.map((s) => s.where)).toEqual(["cloud", "box"]);
+    expect(seen[1]!.body).toBe('{"name":"Mike"}');
+  });
+
+  it("counts a full instance (429) or no answer at all as down", async () => {
+    const seen = fakeCloud(
+      () => new Response("Rate exceeded.", { status: 429, headers: { "content-type": "text/plain" } }),
+      () => new Response("<html>game</html>", { headers: { "content-type": "text/html" } }),
+    );
+    const page = await worker.fetch(new Request(`${HOST}/`), cloudEnv, ctx());
+    expect(await page.text()).toBe("<html>game</html>");
+    expect(seen.map((s) => s.where)).toEqual(["cloud", "box"]);
+    vi.unstubAllGlobals();
+    const seen2 = fakeCloud(
+      () => {
+        throw new Error("connection refused");
+      },
+      () => new Response("<html>game</html>", { headers: { "content-type": "text/html" } }),
+    );
+    expect((await worker.fetch(new Request(`${HOST}/`), cloudEnv, ctx())).status).toBe(200);
+    expect(seen2.map((s) => s.where)).toEqual(["cloud", "box"]);
+  });
+
+  it("shows the start page when Cloud Run and the box are both down, and the start button wakes the box", async () => {
+    const seen = fakeCloud(() => new Response("bad gateway", { status: 502, headers: { "content-type": "text/html" } }), tunnelDown, prizedBox("suspended"));
+    const page = await worker.fetch(new Request(`${HOST}/`), cloudEnv, ctx());
+    expect(page.status).toBe(503);
+    expect(await page.text()).toBe(WAKING_PAGE);
     const api = await worker.fetch(new Request(`${HOST}/api/tables/abcd2345/view?token=t`), cloudEnv, ctx());
     expect(api.status).toBe(503);
     expect((await api.json()).error).toBe("waking");
-    expect(api.headers.get("access-control-allow-origin")).toBe("*");
-    const page = await worker.fetch(new Request(`${HOST}/`), cloudEnv, ctx());
-    expect(page.status).toBe(503);
-    expect(await page.text()).not.toContain("Start the game server");
+    const start = await worker.fetch(new Request(`${HOST}${START_PATH}`, { method: "POST", headers: { origin: HOST } }), cloudEnv, ctx());
+    expect((await start.json()).state).toBe("waking");
+    expect(seen.some((s) => s.where === "prized" && s.url.endsWith("/wake"))).toBe(true);
+  });
+
+  it("passes the game server's own errors through, and looks for a table Cloud Run doesn't know on the box", async () => {
+    // The box is up and has the table: its answer wins.
+    let seen = fakeCloud(
+      () => Response.json({ error: "no such table" }, { status: 404 }),
+      () => Response.json({ id: "boxtable01" }),
+    );
+    const found = await worker.fetch(new Request(`${HOST}/api/tables/boxtable01/seats`), cloudEnv, ctx());
+    expect(await found.json()).toEqual({ id: "boxtable01" });
+    expect(seen.map((s) => s.where)).toEqual(["cloud", "box"]);
+    vi.unstubAllGlobals();
+    // The box is asleep: Cloud Run's "no such table" stands and the box is not woken.
+    seen = fakeCloud(() => Response.json({ error: "no such table" }, { status: 404 }), tunnelDown, prizedBox("suspended"));
+    const gone = await worker.fetch(new Request(`${HOST}/api/tables/gone12345/view?token=t`), cloudEnv, ctx());
+    expect(gone.status).toBe(404);
+    expect((await gone.json()).error).toBe("no such table");
+    expect(seen.some((s) => s.where === "prized")).toBe(false);
+    vi.unstubAllGlobals();
+    // Other refusals from the game pass straight through without asking the box.
+    seen = fakeCloud(() => Response.json({ error: "bad action" }, { status: 400 }), () => new Response("box"));
+    const bad = await worker.fetch(new Request(`${HOST}/api/tables/abcd2345/action`, { method: "POST", body: "{}" }), cloudEnv, ctx());
+    expect(bad.status).toBe(400);
+    expect(seen.map((s) => s.where)).toEqual(["cloud"]);
   });
 });
