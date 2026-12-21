@@ -14,6 +14,14 @@ export interface AppOptions {
   maxTables?: number;
   /** A table nobody has had open for this long is removed. */
   idleTableMs?: number;
+  /**
+   * After this long with no play at a table, its open pages are told to rest and their
+   * streams close, so a forgotten tab doesn't keep a pay-per-use server running. The page
+   * shows a Continue button. 0 or unset: never.
+   */
+  restAfterMs?: number;
+  /** How often to look for tables to rest. */
+  restCheckMs?: number;
 }
 
 const MIME: Record<string, string> = {
@@ -113,8 +121,22 @@ export function createApp(options: AppOptions = {}): App {
   const maxTables = options.maxTables ?? 200;
   const idleTableMs = options.idleTableMs ?? 6 * 60 * 60 * 1000;
   const staticDir = options.staticDir ? resolve(options.staticDir) : null;
+  const restAfterMs = options.restAfterMs ?? 0;
   const tables = new Map<string, Table>();
-  const streams = new Set<() => void>();
+  /** Each open stream's close, with its table and a close that first tells the page to rest. */
+  const streams = new Map<() => void, { table: Table; rest: () => void }>();
+
+  /** No play at this table for restAfterMs. */
+  function resting(table: Table): boolean {
+    return restAfterMs > 0 && clock.now() - table.lastActive > restAfterMs;
+  }
+
+  const rester = restAfterMs > 0
+    ? (setInterval(() => {
+        for (const { table, rest } of [...streams.values()]) if (resting(table)) rest();
+      }, options.restCheckMs ?? 30_000) as unknown as { unref?: () => void })
+    : null;
+  rester?.unref?.();
 
   const sweeper = setInterval(() => {
     const now = clock.now();
@@ -163,7 +185,12 @@ export function createApp(options: AppOptions = {}): App {
       if (!res.writableEnded) res.end();
       table.link(token, false);
     };
-    streams.add(close);
+    const rest = () => {
+      if (closed) return;
+      if (!res.writableEnded) res.write(`event: rest\ndata: ${Math.round(restAfterMs / 60_000)}\n\n`);
+      close();
+    };
+    streams.set(close, { table, rest });
     req.on("close", close);
     res.on("close", close);
     table.link(token, true);
@@ -266,8 +293,10 @@ export function createApp(options: AppOptions = {}): App {
       return;
     }
     if (verb === "view" && method === "GET") {
+      // A page coming back counts as play (touch), one that keeps polling unattended does not.
       table.touch(token);
-      sendJson(res, 200, table.viewFor(seat, token));
+      const view = table.viewFor(seat, token);
+      sendJson(res, 200, resting(table) ? { ...view, resting: true } : view);
       return;
     }
     if (verb === "deals" && method === "GET") {
@@ -300,7 +329,8 @@ export function createApp(options: AppOptions = {}): App {
     handle,
     stop() {
       clearInterval(sweeper as unknown as number);
-      for (const close of [...streams]) close();
+      if (rester) clearInterval(rester as unknown as number);
+      for (const close of [...streams.keys()]) close();
       server.closeAllConnections?.();
     },
   };

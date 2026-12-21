@@ -43,6 +43,12 @@ export function mount(target: Element): void {
   root = target;
   root.addEventListener("click", onClick);
   root.addEventListener("change", onChange);
+  // Coming back to a table that went to rest picks it up again.
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") wakeFeed();
+    });
+  }
   window.addEventListener("keydown", onKey);
   paint();
   // A table link opens that table. The solo rubber stays saved and untouched.
@@ -208,7 +214,15 @@ function after(ms: number, fn: () => void): void {
   }, ms);
 }
 
+/** A table that rested after a long spell with no play listens again. */
+function wakeFeed(): void {
+  if (!feed?.resting) return;
+  feed.start();
+}
+
 function onClick(event: Event): void {
+  // Any tap on a table that went to rest picks it up again.
+  wakeFeed();
   const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-action]") : null;
   if (!target) return;
   const action = target.dataset.action;
@@ -1339,6 +1353,10 @@ function onlineAction(action: string | undefined, target: HTMLElement): boolean 
     case "online-copy":
       copyTableLink();
       return true;
+    case "online-resume":
+      // wakeFeed() at the top of onClick already started the feed again.
+      paint();
+      return true;
     case "home":
     case "online-solo":
       // Leave the table for the first page. The seat stays ours: after a short grace a
@@ -1554,6 +1572,7 @@ function startFeed(link: TableLink, token: string): void {
 async function act(action: TableAction): Promise<string | null> {
   const online = model.online;
   if (!online?.token) return null;
+  wakeFeed();
   const problem = await sendAction(online.link, online.token, action);
   if (model.online !== online) return null;
   const error = !problem ? null : problem.pause === "resting" ? onlineText().resting : problem.pause === "waking" ? onlineText().stillWaking : problem.message;

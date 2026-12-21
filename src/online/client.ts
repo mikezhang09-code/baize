@@ -282,7 +282,8 @@ export async function sendAction(link: TableLink, token: string, action: TableAc
   }
 }
 
-export type LinkStatus = "connecting" | "live" | "polling" | "lost" | ServerPause;
+/** "asleep": the table had no play for a long while, so the page stopped listening until Continue. */
+export type LinkStatus = "connecting" | "live" | "polling" | "lost" | "asleep" | ServerPause;
 
 /**
  * Keep a table's view coming. A stream of server-sent events is tried first; if it
@@ -296,6 +297,7 @@ export class TableFeed {
   private watchdog: number | null = null;
   private poller: number | null = null;
   private stopped = false;
+  private asleep = false;
   private failures = 0;
 
   constructor(
@@ -306,9 +308,23 @@ export class TableFeed {
   ) {}
 
   start(): void {
+    this.stop();
     this.stopped = false;
+    this.asleep = false;
+    this.failures = 0;
     this.openStream();
     this.watchdog = window.setInterval(() => this.check(), 5_000);
+  }
+
+  /** The table went quiet for long enough that the server asked the page to rest. */
+  get resting(): boolean {
+    return this.asleep;
+  }
+
+  private rest(): void {
+    this.stop();
+    this.asleep = true;
+    this.onStatus("asleep");
   }
 
   stop(): void {
@@ -336,6 +352,10 @@ export class TableFeed {
       this.take(JSON.parse((event as MessageEvent<string>).data) as TableView);
     });
     source.addEventListener("ping", () => this.heard());
+    // The server closes the stream after a long spell with no play; don't let the browser reopen it.
+    source.addEventListener("rest", () => {
+      if (this.source === source) this.rest();
+    });
     source.onerror = () => {
       if (this.source !== source) return;
       this.failures += 1;
@@ -378,6 +398,11 @@ export class TableFeed {
     const poll = async () => {
       try {
         const view = await request<TableView>(`${this.link.server}/api/tables/${this.link.table}/view?token=${encodeURIComponent(this.token)}`, { cache: "no-store" });
+        if (this.stopped) return;
+        if (view.resting) {
+          this.rest();
+          return;
+        }
         this.take(view);
         if (this.poller !== null) this.onStatus("polling");
       } catch (error) {

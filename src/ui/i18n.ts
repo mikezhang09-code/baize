@@ -194,6 +194,8 @@ export interface Copy {
   connecting: string;
   polling: string;
   lost: string;
+  asleep: string;
+  resume: string;
   waking: string;
   resting: string;
   stillWaking: string;
@@ -442,6 +444,8 @@ const EN: Copy = {
   connecting: "Connecting to the table…",
   polling: "Slow link: checking the table every 2 seconds",
   lost: "Can't reach the game server. Trying again…",
+  asleep: "The table paused after a long spell with no play. Tap anywhere to carry on.",
+  resume: "Continue",
   waking: "The game server is waking up, one moment…",
   resting: "The game server is taking a short break after a long run. Your table is kept, and play carries on by itself in about 5 to 20 minutes.",
   stillWaking: "The game server is still waking up. Try again in a moment.",
@@ -690,6 +694,8 @@ const ZH: Copy = {
   connecting: "正在连接牌桌……",
   polling: "连接较慢：每 2 秒刷新一次",
   lost: "连不上游戏服务器，正在重试……",
+  asleep: "牌桌很久没有出牌，已暂停。点任意处继续。",
+  resume: "继续",
   waking: "游戏服务器正在唤醒，请稍等……",
   resting: "游戏服务器连续运行较久，正在短暂休息。牌桌会保留，大约 5 到 20 分钟后自动继续。",
   stillWaking: "游戏服务器还在唤醒中，请稍后再试。",

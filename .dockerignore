@@ -1,0 +1,4 @@
+# Only the built page (dist) and the bundled server (server-dist) go into the image.
+*
+!dist
+!server-dist/baize-server.mjs

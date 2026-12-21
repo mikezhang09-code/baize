@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import worker, { START_PATH, WAKING_PAGE, fromGamePage, serverIsDown, wakeBox } from "../deploy/cloudflare/wake-worker.mjs";
+import worker, { START_PATH, WAKING_PAGE, cloudOrigin, fromGamePage, serverIsDown, wakeBox } from "../deploy/cloudflare/wake-worker.mjs";
 
 const HOST = "https://baize.companyresearch.org";
 const env = { PRIZED_API_KEY: "test-key", PRIZED_BOX: "dragonfruit" };
@@ -136,5 +136,61 @@ describe("waking Worker", () => {
     const refused = await wakeBox(env, Date.now() + 240_000);
     expect(refused.error).toBe("wake 403");
     expect(await wakeBox({}, Date.now() + 360_000)).toEqual({ state: "unknown", error: "no key" });
+  });
+});
+
+describe("waking Worker sending the address to Cloud Run", () => {
+  const RUN = "https://baize-abc123-an.a.run.app";
+  const cloudEnv = { ...env, ORIGIN_URL: RUN };
+
+  it("reads only an https address, and none means the Prized box", () => {
+    expect(cloudOrigin(env)).toBeNull();
+    expect(cloudOrigin({ ORIGIN_URL: "" })).toBeNull();
+    expect(cloudOrigin({ ORIGIN_URL: "http://plain.example" })).toBeNull();
+    expect(cloudOrigin({ ORIGIN_URL: `${RUN}/` })).toBe(RUN);
+  });
+
+  it("sends pages, actions and streams to Cloud Run with path and query, and never calls Prized", async () => {
+    const seen: { url: string; method: string; body: string; host: string | null }[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const req = input as Request;
+      seen.push({ url: req.url, method: req.method, body: req.method === "POST" ? await req.text() : "", host: req.headers.get("x-forwarded-host") });
+      if (req.url.includes("/events")) return new Response("event: view\ndata: {}\n\n", { headers: { "content-type": "text/event-stream" } });
+      return Response.json({ ok: true });
+    });
+    const page = await worker.fetch(new Request(`${HOST}/?table=abcd2345`), cloudEnv, ctx());
+    expect(page.status).toBe(200);
+    const action = await worker.fetch(
+      new Request(`${HOST}/api/tables/abcd2345/action`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"token":"t"}' }),
+      cloudEnv,
+      ctx(),
+    );
+    expect(await action.json()).toEqual({ ok: true });
+    const stream = await worker.fetch(new Request(`${HOST}/api/tables/abcd2345/events?token=t`), cloudEnv, ctx());
+    expect(stream.headers.get("content-type")).toBe("text/event-stream");
+    expect(seen.map((s) => s.url)).toEqual([`${RUN}/?table=abcd2345`, `${RUN}/api/tables/abcd2345/action`, `${RUN}/api/tables/abcd2345/events?token=t`]);
+    expect(seen[1]!.body).toBe('{"token":"t"}');
+    expect(seen.every((s) => s.host === "baize.companyresearch.org")).toBe(true);
+    // No start page: the start path just says it is running.
+    const start = await worker.fetch(new Request(`${HOST}${START_PATH}`, { method: "POST", headers: { origin: HOST } }), cloudEnv, ctx());
+    expect(await start.json()).toEqual({ state: "running" });
+    expect(seen).toHaveLength(3);
+  });
+
+  it("passes the game server's own errors through, and answers a retryable 503 when Cloud Run fails", async () => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const req = input as Request;
+      if (req.url.includes("/missing")) return Response.json({ error: "no such table" }, { status: 404 });
+      return new Response("Service Unavailable", { status: 503, headers: { "content-type": "text/html" } });
+    });
+    const own = await worker.fetch(new Request(`${HOST}/api/tables/missing/view?token=t`), cloudEnv, ctx());
+    expect(own.status).toBe(404);
+    const api = await worker.fetch(new Request(`${HOST}/api/tables/abcd2345/view?token=t`), cloudEnv, ctx());
+    expect(api.status).toBe(503);
+    expect((await api.json()).error).toBe("waking");
+    expect(api.headers.get("access-control-allow-origin")).toBe("*");
+    const page = await worker.fetch(new Request(`${HOST}/`), cloudEnv, ctx());
+    expect(page.status).toBe(503);
+    expect(await page.text()).not.toContain("Start the game server");
   });
 });

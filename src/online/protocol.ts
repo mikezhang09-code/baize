@@ -105,6 +105,8 @@ export interface TableView {
   whys?: WhyLog | null;
   /** Shown to everyone for a few seconds, such as a player joining or leaving. */
   notice: string | null;
+  /** Sent to a page that polls when the table has had no play for a long while: stop and offer Continue. */
+  resting?: boolean;
   /** The seat this viewer picked during a deal, to take when the next deal starts. */
   pending?: Seat | null;
   /** Open requests to change seats. */

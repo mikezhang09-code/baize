@@ -8,6 +8,9 @@ name: Put the waking page in front of the table server
 # PRIZED_API_KEY (kept as a secret of the Worker). None is printed.
 # "Test with the box paused" pauses the box (only when nobody is on the server) and wakes
 # it again through the page.
+# Cloud Run: set the repository variable BAIZE_ORIGIN_URL to the service's https://….run.app
+# address and run this workflow, and the Worker sends the whole address to Cloud Run instead
+# of the Prized box. Clear the variable and run it again to go back to Prized.
 
 on:
   workflow_dispatch:
@@ -59,6 +62,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PRIZED_API_KEY: ${{ secrets.PRIZED_API_KEY }}
           ZONE_ID: ${{ inputs.zone_id }}
+          ORIGIN_URL: ${{ vars.BAIZE_ORIGIN_URL }}
         run: node deploy/cloudflare/deploy-wake-worker.mjs
 
       - name: Check the address
@@ -66,4 +70,10 @@ jobs:
           PRIZED_API_KEY: ${{ secrets.PRIZED_API_KEY }}
         run: |
           sleep 10
-          node deploy/cloudflare/test-wake.mjs ${{ inputs.test_paused && '--paused' || '' }}
+          if [ -n "${{ vars.BAIZE_ORIGIN_URL }}" ]; then
+            # On Cloud Run: the address should answer the game and pass a whole test deal.
+            curl -fsS -m 30 "https://$HOSTNAME_PUBLIC/api/health"; echo
+            npx vite-node server/smoke.ts -- "https://$HOSTNAME_PUBLIC"
+          else
+            node deploy/cloudflare/test-wake.mjs ${{ inputs.test_paused && '--paused' || '' }}
+          fi

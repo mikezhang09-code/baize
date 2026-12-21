@@ -6,6 +6,8 @@
  * Reads CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, Workers Routes: Edit, DNS: Edit),
  * CLOUDFLARE_ACCOUNT_ID, PRIZED_API_KEY (stored as a Worker secret), HOSTNAME_PUBLIC,
  * optional PRIZED_BOX, ZONE_ID and WORKER_NAME. It never prints a key.
+ * ORIGIN_URL (optional): the Cloud Run service's https address. Set, the Worker sends the
+ * whole address there; empty, it goes to the Prized box with the start page in front.
  */
 import { readFileSync } from "node:fs";
 
@@ -16,6 +18,7 @@ const hostname = (process.env.HOSTNAME_PUBLIC ?? "baize.companyresearch.org").tr
 const prizedKey = process.env.PRIZED_API_KEY ?? "";
 const box = process.env.PRIZED_BOX || "dragonfruit";
 const name = process.env.WORKER_NAME || "baize-wake";
+const originUrl = (process.env.ORIGIN_URL ?? "").trim().replace(/\/+$/, "");
 
 function fail(message) {
   console.error(`::error::${message}`);
@@ -24,6 +27,7 @@ function fail(message) {
 if (!token) fail("The CLOUDFLARE_API_TOKEN secret is missing");
 if (!account) fail("The CLOUDFLARE_ACCOUNT_ID secret is missing");
 if (!prizedKey) fail("The PRIZED_API_KEY secret is missing");
+if (originUrl && !/^https:\/\/[a-z0-9.-]+$/i.test(originUrl)) fail("ORIGIN_URL must be an https address with no path");
 
 async function cf(method, path, body, headers = {}) {
   const init = { method, headers: { Authorization: `Bearer ${token}`, ...headers } };
@@ -67,6 +71,7 @@ try {
           bindings: [
             { type: "secret_text", name: "PRIZED_API_KEY", text: prizedKey },
             { type: "plain_text", name: "PRIZED_BOX", text: box },
+            ...(originUrl ? [{ type: "plain_text", name: "ORIGIN_URL", text: originUrl }] : []),
           ],
         }),
       ],
@@ -75,7 +80,7 @@ try {
   );
   form.append("wake-worker.mjs", new Blob([code], { type: "application/javascript+module" }), "wake-worker.mjs");
   await cf("PUT", `/accounts/${account}/workers/scripts/${name}`, form);
-  console.log(`Worker ${name} uploaded`);
+  console.log(`Worker ${name} uploaded, sending the address to ${originUrl || `the Prized box ${box}`}`);
 
   // 2. No public workers.dev address: the Worker only answers on the game's hostname.
   try {

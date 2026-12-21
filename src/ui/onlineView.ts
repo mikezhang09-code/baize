@@ -46,6 +46,7 @@ function statusLine(model: Model): string {
   if (online.status === "connecting" && online.token) return `<p class="online-status">${esc(text.connecting)}</p>`;
   if (online.status === "polling") return `<p class="online-status">${esc(text.polling)}</p>`;
   if (online.status === "lost") return `<p class="online-error">${esc(text.lost)}</p>`;
+  if (online.status === "asleep") return `<p class="online-status">${esc(text.asleep)}</p><div class="intro-actions"><button type="button" class="primary" data-action="online-resume">${esc(text.resume)}</button></div>`;
   return "";
 }
 
@@ -55,6 +56,7 @@ export function onlineHeaderNote(model: Model): string {
   if (!online) return "";
   const text = copy(model.lang);
   if (online.status === "lost") return text.lost;
+  if (online.status === "asleep") return text.asleep;
   if (online.status === "waking") return text.waking;
   if (online.status === "resting") return text.resting;
   if (online.status === "polling") return text.polling;
@@ -201,7 +203,7 @@ export function lobbyPage(model: Model): string {
     return `<div class="intro"><div class="intro-lamp"></div><div class="intro-card online-card">
       <p class="eyebrow">${esc(fill(text.tableLine, { id: online.link.table }))}</p>
       <h1>Baize</h1>
-      <p class="online-status">${esc(online.pause === "resting" || online.status === "resting" ? text.resting : online.pause === "waking" || online.status === "waking" ? text.waking : online.status === "lost" ? text.lost : text.connecting)}</p>
+      <p class="online-status">${esc(online.pause === "resting" || online.status === "resting" ? text.resting : online.pause === "waking" || online.status === "waking" ? text.waking : online.status === "lost" ? text.lost : online.status === "asleep" ? text.asleep : text.connecting)}</p>
       <div class="intro-actions"><button type="button" data-action="online-solo">${esc(text.home)}</button></div>
     </div></div>`;
   }

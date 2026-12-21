@@ -10,16 +10,19 @@ import { createApp } from "./app";
 function arg(name: string, fallback: string | null): string | null {
   const at = process.argv.indexOf(`--${name}`);
   if (at >= 0 && process.argv[at + 1]) return process.argv[at + 1]!;
-  return process.env[`BAIZE_${name.toUpperCase()}`] ?? fallback;
+  return process.env[`BAIZE_${name.toUpperCase().replace(/-/g, "_")}`] ?? fallback;
 }
 
-const port = Number(arg("port", "8080"));
+// Cloud Run and similar hosts name the port in PORT.
+const port = Number(arg("port", process.env.PORT ?? "8080"));
 const host = arg("host", "0.0.0.0")!;
 const staticDir = arg("static", null);
-const app = createApp({ staticDir });
+// BAIZE_REST_MINUTES: close a table's live link after this long with no play (0: never).
+const restMinutes = Number(arg("rest-minutes", "0")) || 0;
+const app = createApp({ staticDir, restAfterMs: restMinutes * 60_000 });
 
 app.server.listen(port, host, () => {
-  console.log(`baize table server on http://${host}:${port}${staticDir ? ` serving ${staticDir}` : ""}`);
+  console.log(`baize table server on http://${host}:${port}${staticDir ? ` serving ${staticDir}` : ""}${restMinutes ? `, resting tables after ${restMinutes} min without play` : ""}`);
 });
 
 const shutdown = () => {

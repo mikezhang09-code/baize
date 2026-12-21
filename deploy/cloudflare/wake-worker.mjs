@@ -14,8 +14,12 @@
  *   from the server's own page or from GAME_ORIGINS (the GitHub Pages game, whose table
  *   links can name this server).
  *
+ * - With ORIGIN_URL set (the Cloud Run service's https://….run.app address), every
+ *   request goes to that server instead, which starts by itself in a second or two, so no
+ *   start page is needed. Unset, the address goes to the Prized box as above.
+ *
  * Bindings: PRIZED_API_KEY (secret), PRIZED_BOX (box name, default dragonfruit),
- * GAME_ORIGINS (space-separated, default the GitHub Pages site).
+ * GAME_ORIGINS (space-separated, default the GitHub Pages site), ORIGIN_URL (optional).
  * The key never reaches the browser.
  */
 
@@ -123,9 +127,50 @@ export function fromGamePage(request, env) {
   return origin !== null && allowed.includes(origin);
 }
 
+/** The Cloud Run address to send everything to, or null to use the Prized box. */
+export function cloudOrigin(env) {
+  const raw = (env.ORIGIN_URL ?? "").trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Pass a request to the Cloud Run service, streams included, and keep its answer as it is. */
+export async function proxyTo(origin, request) {
+  const url = new URL(request.url);
+  const target = new URL(url.pathname + url.search, origin);
+  const forwarded = new Request(target, request);
+  forwarded.headers.set("x-forwarded-host", url.host);
+  let response = null;
+  try {
+    response = await fetch(forwarded, { redirect: "manual" });
+  } catch {
+    response = null;
+  }
+  if (!serverIsDown(response)) return response;
+  // Cloud Run itself failed (not the game): the page's own retry covers /api, a reload the rest.
+  if (url.pathname.startsWith("/api/")) {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    return json({ error: "waking", message: "The game server did not answer. Trying again." }, 503, { ...CORS, "retry-after": "3" });
+  }
+  return new Response("The game server did not answer. Reload the page in a moment.", {
+    status: 503,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "retry-after": "3" },
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const origin = cloudOrigin(env);
+    if (origin) {
+      if (url.pathname === START_PATH) return json({ state: "running" });
+      return proxyTo(origin, request);
+    }
 
     if (url.pathname === START_PATH) {
       if (request.method !== "POST") return json({ error: "use POST" }, 405, { allow: "POST" });
