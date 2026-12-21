@@ -5,7 +5,7 @@ name: Deploy the table server to Cloud Run
 # One-time Google Cloud setup: deploy/cloudrun/setup-gcloud.sh, run in Cloud Shell. It
 # prints the three repository variables this run reads (Settings > Secrets and variables >
 # Actions > Variables): GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_DEPLOY_SA. GCP_REGION is
-# optional (default asia-northeast1, Tokyo). No key is stored: GitHub signs in to Google
+# optional (default us-central1, Iowa). No key is stored: GitHub signs in to Google
 # with a short-lived token that only this repository can get.
 #
 # The service is held to one instance (all tables share it, and the bill can't run away),
@@ -40,7 +40,7 @@ concurrency:
 
 env:
   PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-  REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
+  REGION: ${{ vars.GCP_REGION || 'us-central1' }}
   SERVICE: baize
   REST_MINUTES: "60"
 
@@ -87,8 +87,15 @@ jobs:
         run: |
           url=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)' 2>/dev/null || true)
           echo "url=$url" >> "$GITHUB_OUTPUT"
+          if [ -z "$url" ]; then
+            # The setup script makes the service, its image repository and its public access.
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Cloud Run service \"$SERVICE\" in $REGION yet. Run deploy/cloudrun/setup-gcloud.sh PROJECT $REGION in Cloud Shell first."
+            exit 0
+          fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.event_name }}" != "push" ] || [ -z "$url" ]; then exit 0; fi
+          if [ "${{ github.event_name }}" != "push" ]; then exit 0; fi
           # A health check starts a stopped service in a second; it then has no tables.
           out=$(curl -fsS -m 20 "$url/api/health" || true)
           echo "$out"
@@ -156,6 +163,7 @@ jobs:
         env:
           READY: ${{ steps.settings.outputs.ready }}
           SKIPPED: ${{ steps.live.outputs.skip }}
+          MISSING: ${{ steps.live.outputs.missing }}
           URL: ${{ steps.deploy.outputs.url || steps.live.outputs.url }}
         run: |
           {
@@ -164,5 +172,6 @@ jobs:
             if [ "$READY" != "true" ]; then echo "- Not set up yet: run deploy/cloudrun/setup-gcloud.sh in Cloud Shell and save the three repository variables it prints."; exit 0; fi
             echo "- Region: $REGION, service: $SERVICE"
             if [ -n "$URL" ]; then echo "- Play with friends: $URL/"; fi
-            if [ "$SKIPPED" = "true" ]; then echo "- Not redeployed: someone was at a table. Run this workflow by hand to deploy anyway."; fi
+            if [ "$MISSING" = "true" ]; then echo "- No service in $REGION yet: run deploy/cloudrun/setup-gcloud.sh PROJECT $REGION in Cloud Shell, then run this again."
+            elif [ "$SKIPPED" = "true" ]; then echo "- Not redeployed: someone was at a table. Run this workflow by hand to deploy anyway."; fi
           } >> "$GITHUB_STEP_SUMMARY"

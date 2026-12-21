@@ -5,8 +5,9 @@
 #   bash setup-gcloud.sh YOUR_PROJECT_ID [region]
 #
 # The project must already exist and have a billing account linked (Cloud Run asks for
-# one even inside the free tier). The region defaults to asia-northeast1 (Tokyo), which
-# is in Cloud Run's lower-price tier. Safe to run again: it skips what already exists.
+# one even inside the free tier). The region defaults to us-central1 (Iowa): Cloud Run's
+# free hours apply in any lower-price (Tier 1) region, and a US region also gets the free
+# 1 GB a month of data out within North America. Safe to run again: it skips what already exists.
 #
 # What it makes, with no more access than the deploy needs:
 #  - Artifact Registry repository "baize" for the server's images, keeping the 3 newest.
@@ -21,7 +22,7 @@
 set -euo pipefail
 
 PROJECT_ID="${1:?usage: bash setup-gcloud.sh PROJECT_ID [region]}"
-REGION="${2:-asia-northeast1}"
+REGION="${2:-us-central1}"
 REPO="mikezhang09-code/baize"
 SERVICE="baize"
 POOL="github"
@@ -98,4 +99,4 @@ GCP_PROJECT_ID   = $PROJECT_ID
 GCP_WIF_PROVIDER = projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/${POOL}/providers/${PROVIDER}
 GCP_DEPLOY_SA    = $DEPLOY_SA
 EOF
-if [ "$REGION" != "asia-northeast1" ]; then echo "GCP_REGION       = $REGION"; fi
+if [ "$REGION" != "us-central1" ]; then echo "GCP_REGION       = $REGION"; fi
