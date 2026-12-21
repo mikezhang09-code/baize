@@ -108,8 +108,8 @@ function remember(): void {
 function paint(): void {
   if (!root) return;
   // A question being typed to the coach survives the table repainting around it.
-  const active = typeof document !== "undefined" ? document.activeElement : null;
-  const asking = active instanceof HTMLInputElement && active.classList.contains("coach-question") && root.contains(active)
+  const active = coachInput(typeof document !== "undefined" ? document.activeElement : null);
+  const asking = active && root.contains(active)
     ? { where: active.dataset.where ?? "", start: active.selectionStart, end: active.selectionEnd }
     : null;
   root.innerHTML = renderApp(model);
@@ -129,9 +129,15 @@ function paint(): void {
 /** Set when a question or answer joins the coach's conversation, so the next paint shows its end. */
 let coachScroll = false;
 
+/** The box for a follow-up question to the coach, if that is what the element is. */
+function coachInput(element: EventTarget | null): HTMLInputElement | null {
+  if (typeof HTMLElement === "undefined" || !(element instanceof HTMLElement)) return null;
+  return element.tagName === "INPUT" && element.classList.contains("coach-question") ? (element as HTMLInputElement) : null;
+}
+
 function onInput(event: Event): void {
-  const input = event.target instanceof HTMLInputElement ? event.target : null;
-  if (input?.classList.contains("coach-question")) model.coachDraft = input.value;
+  const input = coachInput(event.target);
+  if (input) model.coachDraft = input.value;
 }
 
 function onKey(event: KeyboardEvent): void {
@@ -143,9 +149,10 @@ function onKey(event: KeyboardEvent): void {
     return;
   }
   // Enter sends the question, except while an input method is still composing (as in Chinese).
-  if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement && event.target.classList.contains("coach-question")) {
+  const question = event.key === "Enter" && !event.isComposing && event.keyCode !== 229 ? coachInput(event.target) : null;
+  if (question) {
     event.preventDefault();
-    model.coachDraft = event.target.value;
+    model.coachDraft = question.value;
     void askFollowUp();
     return;
   }
@@ -339,7 +346,7 @@ function onClick(event: Event): void {
     return;
   }
   if (action === "ask-coach") {
-    const input = target.closest(".coach-panel")?.querySelector<HTMLInputElement>("input.coach-question");
+    const input = coachInput(target.closest(".coach-panel")?.querySelector("input.coach-question") ?? null);
     if (input) model.coachDraft = input.value;
     void askFollowUp();
     return;
