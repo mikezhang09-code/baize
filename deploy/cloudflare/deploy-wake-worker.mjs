@@ -6,8 +6,10 @@
  * Reads CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, Workers Routes: Edit, DNS: Edit),
  * CLOUDFLARE_ACCOUNT_ID, PRIZED_API_KEY (stored as a Worker secret), HOSTNAME_PUBLIC,
  * optional PRIZED_BOX, ZONE_ID and WORKER_NAME. It never prints a key.
- * ORIGIN_URL (optional): the Cloud Run service's https address. Set, the Worker sends the
- * whole address there; empty, it goes to the Prized box with the start page in front.
+ * ORIGIN_URL (optional): the Cloud Run service's https address. Set, the main address goes
+ * there; empty or "none", it goes to the Prized box with the start page in front.
+ * PRIZED_HOSTNAME (default baize-prized.companyresearch.org): the box's own address, which
+ * always goes to the box. The Worker is routed on both addresses.
  */
 import { readFileSync } from "node:fs";
 
@@ -18,7 +20,9 @@ const hostname = (process.env.HOSTNAME_PUBLIC ?? "baize.companyresearch.org").tr
 const prizedKey = process.env.PRIZED_API_KEY ?? "";
 const box = process.env.PRIZED_BOX || "dragonfruit";
 const name = process.env.WORKER_NAME || "baize-wake";
-const originUrl = (process.env.ORIGIN_URL ?? "").trim().replace(/\/+$/, "");
+const rawOrigin = (process.env.ORIGIN_URL ?? "").trim().replace(/\/+$/, "");
+const originUrl = rawOrigin.toLowerCase() === "none" ? "" : rawOrigin;
+const prizedHostname = (process.env.PRIZED_HOSTNAME || "baize-prized.companyresearch.org").trim().toLowerCase();
 
 function fail(message) {
   console.error(`::error::${message}`);
@@ -71,6 +75,7 @@ try {
           bindings: [
             { type: "secret_text", name: "PRIZED_API_KEY", text: prizedKey },
             { type: "plain_text", name: "PRIZED_BOX", text: box },
+            { type: "plain_text", name: "PRIZED_HOSTNAME", text: prizedHostname },
             ...(originUrl ? [{ type: "plain_text", name: "ORIGIN_URL", text: originUrl }] : []),
           ],
         }),
@@ -80,7 +85,7 @@ try {
   );
   form.append("wake-worker.mjs", new Blob([code], { type: "application/javascript+module" }), "wake-worker.mjs");
   await cf("PUT", `/accounts/${account}/workers/scripts/${name}`, form);
-  console.log(`Worker ${name} uploaded, sending the address to ${originUrl || `the Prized box ${box}`}`);
+  console.log(`Worker ${name} uploaded: ${hostname} -> ${originUrl || `the Prized box ${box}`}, ${prizedHostname} -> the Prized box ${box}`);
 
   // 2. No public workers.dev address: the Worker only answers on the game's hostname.
   try {
@@ -90,17 +95,19 @@ try {
     console.log(`::warning::Could not turn off the workers.dev address (${error.message})`);
   }
 
-  // 3. The route.
+  // 3. The routes: the main address and the box's own one.
   const zone = await zoneId();
-  const pattern = `${hostname}/*`;
   const routes = (await cf("GET", `/zones/${zone}/workers/routes`)).result ?? [];
-  const existing = routes.find((r) => r.pattern === pattern);
-  if (!existing) {
-    await cf("POST", `/zones/${zone}/workers/routes`, { pattern, script: name });
-    console.log(`Route ${pattern} -> ${name} created`);
-  } else if (existing.script !== name) {
-    fail(`Route ${pattern} already runs another Worker (${existing.script || "none"}). Remove it, then run this again.`);
-  } else console.log(`Route ${pattern} -> ${name} already set`);
+  for (const host of [hostname, prizedHostname]) {
+    const pattern = `${host}/*`;
+    const existing = routes.find((r) => r.pattern === pattern);
+    if (!existing) {
+      await cf("POST", `/zones/${zone}/workers/routes`, { pattern, script: name });
+      console.log(`Route ${pattern} -> ${name} created`);
+    } else if (existing.script !== name) {
+      fail(`Route ${pattern} already runs another Worker (${existing.script || "none"}). Remove it, then run this again.`);
+    } else console.log(`Route ${pattern} -> ${name} already set`);
+  }
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }

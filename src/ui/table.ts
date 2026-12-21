@@ -1302,6 +1302,17 @@ function onlineAction(action: string | undefined, target: HTMLElement): boolean 
     case "friends-create":
       void createFromForm();
       return true;
+    case "friends-server": {
+      // Fill the address in place, so a nickname being typed is kept.
+      const input = root?.querySelector<HTMLInputElement>("#friends-server");
+      const url = target.dataset.server ?? "";
+      if (input && url && model.friends) {
+        input.value = url;
+        model.friends.server = url;
+        root?.querySelectorAll<HTMLElement>('[data-action="friends-server"]').forEach((button) => button.setAttribute("aria-pressed", String(button === target)));
+      }
+      return true;
+    }
     default:
       break;
   }

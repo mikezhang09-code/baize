@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import worker, { START_PATH, WAKING_PAGE, cloudOrigin, fromGamePage, serverIsDown, wakeBox } from "../deploy/cloudflare/wake-worker.mjs";
+import worker, { START_PATH, WAKING_PAGE, cloudFor, cloudOrigin, fromGamePage, serverIsDown, wakeBox } from "../deploy/cloudflare/wake-worker.mjs";
 
 const HOST = "https://baize.companyresearch.org";
 const env = { PRIZED_API_KEY: "test-key", PRIZED_BOX: "dragonfruit" };
@@ -139,8 +139,9 @@ describe("waking Worker", () => {
   });
 });
 
-describe("waking Worker sending the address to Cloud Run", () => {
-  const RUN = "https://baize-abc123-an.a.run.app";
+describe("waking Worker with the main address on Cloud Run", () => {
+  const RUN = "https://baize-abc123-uc.a.run.app";
+  const PRIZED_HOST = "https://baize-prized.companyresearch.org";
   const cloudEnv = { ...env, ORIGIN_URL: RUN };
 
   it("reads only an https address, and none means the Prized box", () => {
@@ -184,71 +185,59 @@ describe("waking Worker sending the address to Cloud Run", () => {
     expect(seen.every((s) => s.where === "cloud" && s.host === "baize.companyresearch.org")).toBe(true);
   });
 
-  it("falls back to the box when Cloud Run fails, with the action's body intact", async () => {
+  it("keeps the box on its own address, so players can choose either server", async () => {
+    expect(cloudFor(new URL(`${HOST}/`), cloudEnv)).toBe(RUN);
+    expect(cloudFor(new URL(`${PRIZED_HOST}/`), cloudEnv)).toBeNull();
+    expect(cloudFor(new URL(`${HOST}/`), env)).toBeNull();
     const seen = fakeCloud(
-      () => new Response("Service Unavailable", { status: 503, headers: { "content-type": "text/html" } }),
-      () => Response.json({ id: "boxtable01", token: "t", seat: "S" }, { status: 201 }),
+      () => Response.json({ ok: true }),
+      () => new Response("<html>box game</html>", { headers: { "content-type": "text/html" } }),
     );
-    const made = await worker.fetch(new Request(`${HOST}/api/tables`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"name":"Mike"}' }), cloudEnv, ctx());
-    expect(made.status).toBe(201);
-    expect((await made.json()).id).toBe("boxtable01");
-    expect(seen.map((s) => s.where)).toEqual(["cloud", "box"]);
-    expect(seen[1]!.body).toBe('{"name":"Mike"}');
+    const page = await worker.fetch(new Request(`${PRIZED_HOST}/?table=abcd2345`), cloudEnv, ctx());
+    expect(await page.text()).toBe("<html>box game</html>");
+    expect(seen.map((s) => s.where)).toEqual(["box"]);
   });
 
-  it("counts a full instance (429) or no answer at all as down", async () => {
-    const seen = fakeCloud(
-      () => new Response("Rate exceeded.", { status: 429, headers: { "content-type": "text/plain" } }),
-      () => new Response("<html>game</html>", { headers: { "content-type": "text/html" } }),
-    );
-    const page = await worker.fetch(new Request(`${HOST}/`), cloudEnv, ctx());
-    expect(await page.text()).toBe("<html>game</html>");
-    expect(seen.map((s) => s.where)).toEqual(["cloud", "box"]);
-    vi.unstubAllGlobals();
-    const seen2 = fakeCloud(
-      () => {
-        throw new Error("connection refused");
-      },
-      () => new Response("<html>game</html>", { headers: { "content-type": "text/html" } }),
-    );
-    expect((await worker.fetch(new Request(`${HOST}/`), cloudEnv, ctx())).status).toBe(200);
-    expect(seen2.map((s) => s.where)).toEqual(["cloud", "box"]);
-  });
-
-  it("shows the start page when Cloud Run and the box are both down, and the start button wakes the box", async () => {
-    const seen = fakeCloud(() => new Response("bad gateway", { status: 502, headers: { "content-type": "text/html" } }), tunnelDown, prizedBox("suspended"));
-    const page = await worker.fetch(new Request(`${HOST}/`), cloudEnv, ctx());
+  it("shows the start page on the box's address while it sleeps, and its button wakes the box", async () => {
+    const seen = fakeCloud(() => Response.json({ ok: true }), tunnelDown, prizedBox("suspended"));
+    const page = await worker.fetch(new Request(`${PRIZED_HOST}/`), cloudEnv, ctx());
     expect(page.status).toBe(503);
     expect(await page.text()).toBe(WAKING_PAGE);
+    const start = await worker.fetch(new Request(`${PRIZED_HOST}${START_PATH}`, { method: "POST", headers: { origin: PRIZED_HOST } }), cloudEnv, ctx());
+    expect((await start.json()).state).toBe("waking");
+    expect(seen.some((s) => s.where === "prized" && s.url.endsWith("/wake"))).toBe(true);
+    expect(seen.some((s) => s.where === "cloud")).toBe(false);
+  });
+
+  it("wakes the box for a table made on it from the main address's page", async () => {
+    fakeCloud(() => Response.json({ ok: true }), tunnelDown, prizedBox("suspended"));
+    const c = ctx();
+    const res = await worker.fetch(
+      new Request(`${PRIZED_HOST}/api/tables`, { method: "POST", headers: { origin: HOST, "content-type": "application/json" }, body: '{"name":"Mike"}' }),
+      cloudEnv,
+      c,
+    );
+    expect(res.status).toBe(503);
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(c.waits).toHaveLength(1);
+  });
+
+  it("answers a retryable 503 when Cloud Run fails, without going to the box", async () => {
+    const seen = fakeCloud(
+      (url) => (url.includes("/missing") ? Response.json({ error: "no such table" }, { status: 404 }) : new Response("Service Unavailable", { status: 503, headers: { "content-type": "text/html" } })),
+      () => new Response("box"),
+    );
+    const own = await worker.fetch(new Request(`${HOST}/api/tables/missing/view?token=t`), cloudEnv, ctx());
+    expect(own.status).toBe(404);
     const api = await worker.fetch(new Request(`${HOST}/api/tables/abcd2345/view?token=t`), cloudEnv, ctx());
     expect(api.status).toBe(503);
     expect((await api.json()).error).toBe("waking");
+    expect(api.headers.get("access-control-allow-origin")).toBe("*");
+    const page = await worker.fetch(new Request(`${HOST}/`), cloudEnv, ctx());
+    expect(page.status).toBe(503);
+    expect(await page.text()).not.toContain("Start the game server");
+    expect(seen.every((s) => s.where === "cloud")).toBe(true);
     const start = await worker.fetch(new Request(`${HOST}${START_PATH}`, { method: "POST", headers: { origin: HOST } }), cloudEnv, ctx());
-    expect((await start.json()).state).toBe("waking");
-    expect(seen.some((s) => s.where === "prized" && s.url.endsWith("/wake"))).toBe(true);
-  });
-
-  it("passes the game server's own errors through, and looks for a table Cloud Run doesn't know on the box", async () => {
-    // The box is up and has the table: its answer wins.
-    let seen = fakeCloud(
-      () => Response.json({ error: "no such table" }, { status: 404 }),
-      () => Response.json({ id: "boxtable01" }),
-    );
-    const found = await worker.fetch(new Request(`${HOST}/api/tables/boxtable01/seats`), cloudEnv, ctx());
-    expect(await found.json()).toEqual({ id: "boxtable01" });
-    expect(seen.map((s) => s.where)).toEqual(["cloud", "box"]);
-    vi.unstubAllGlobals();
-    // The box is asleep: Cloud Run's "no such table" stands and the box is not woken.
-    seen = fakeCloud(() => Response.json({ error: "no such table" }, { status: 404 }), tunnelDown, prizedBox("suspended"));
-    const gone = await worker.fetch(new Request(`${HOST}/api/tables/gone12345/view?token=t`), cloudEnv, ctx());
-    expect(gone.status).toBe(404);
-    expect((await gone.json()).error).toBe("no such table");
-    expect(seen.some((s) => s.where === "prized")).toBe(false);
-    vi.unstubAllGlobals();
-    // Other refusals from the game pass straight through without asking the box.
-    seen = fakeCloud(() => Response.json({ error: "bad action" }, { status: 400 }), () => new Response("box"));
-    const bad = await worker.fetch(new Request(`${HOST}/api/tables/abcd2345/action`, { method: "POST", body: "{}" }), cloudEnv, ctx());
-    expect(bad.status).toBe(400);
-    expect(seen.map((s) => s.where)).toEqual(["cloud"]);
+    expect(await start.json()).toEqual({ state: "running" });
   });
 });

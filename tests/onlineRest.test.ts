@@ -184,3 +184,20 @@ describe("the page's table feed", () => {
     feed.stop();
   });
 });
+
+describe("choosing the game server under Play with friends", () => {
+  it("offers Google Cloud and the Prized box, and marks the one in the field", async () => {
+    const { freshModel } = await import("../src/ui/model");
+    const { friendsOverlay } = await import("../src/ui/onlineView");
+    const { KNOWN_SERVERS } = await import("../src/online/config");
+    const model = freshModel();
+    model.lang = "en";
+    model.friends = { server: "https://baize-prized.companyresearch.org", name: "Mike", error: null, busy: false };
+    const html = friendsOverlay(model);
+    expect(KNOWN_SERVERS.map((s) => s.url)).toEqual(["https://baize.companyresearch.org", "https://baize-prized.companyresearch.org"]);
+    expect(html).toContain('data-server="https://baize.companyresearch.org" aria-pressed="false"');
+    expect(html).toContain('data-server="https://baize-prized.companyresearch.org" aria-pressed="true"');
+    expect(html).toContain("Google Cloud");
+    expect(html).toContain("Prized box");
+  });
+});

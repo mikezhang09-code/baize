@@ -961,6 +961,8 @@ td.why-tap { padding-right: 12px; }
   color: var(--ivory);
 }
 .friends-sheet .sheet-actions button.primary { background: var(--ink); color: var(--paper); }
+.friends-sheet .server-picks { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.friends-sheet .server-picks button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 
 /* Choosing a seat: on the join page, in the lobby, and in the seats sheet at the table. */
 .lobby-seat span { min-width: 0; overflow-wrap: anywhere; }

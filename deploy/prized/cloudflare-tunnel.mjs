@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Make sure a Cloudflare Tunnel named "baize" exists, sends HOSTNAME to the game server
- * on the box (http://127.0.0.1:PORT), and that HOSTNAME's DNS record points at it.
+ * Make sure a Cloudflare Tunnel named "baize" exists, sends HOSTNAME (and each of
+ * EXTRA_HOSTNAMES, space-separated) to the game server on the box (http://127.0.0.1:PORT),
+ * and that each one's DNS record points at it.
  * Safe to run again: it reuses the tunnel and record it finds.
  *
  * Reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, plus HOSTNAME, PORT, optional
@@ -16,6 +17,8 @@ const CF = "https://api.cloudflare.com/client/v4";
 const token = process.env.CLOUDFLARE_API_TOKEN ?? "";
 const account = (process.env.CLOUDFLARE_ACCOUNT_ID ?? "").trim();
 const hostname = (process.env.HOSTNAME_PUBLIC ?? "").trim().toLowerCase();
+const extra = (process.env.EXTRA_HOSTNAMES ?? "").split(/\s+/).map((h) => h.trim().toLowerCase()).filter((h) => h && h !== hostname);
+const hostnames = [hostname, ...extra];
 const port = process.env.PORT || "8080";
 const tunnelName = process.env.TUNNEL_NAME || "baize";
 const tokenFile = process.env.TOKEN_FILE ?? "";
@@ -78,25 +81,27 @@ try {
   await cf("PUT", `/accounts/${account}/cfd_tunnel/${id}/configurations`, {
     config: {
       ingress: [
-        { hostname, service: `http://127.0.0.1:${port}`, originRequest: {} },
+        ...hostnames.map((name) => ({ hostname: name, service: `http://127.0.0.1:${port}`, originRequest: {} })),
         { service: "http_status:404" },
       ],
     },
   });
-  console.log(`Route set: ${hostname} -> http://127.0.0.1:${port} on the box`);
+  console.log(`Route set: ${hostnames.join(", ")} -> http://127.0.0.1:${port} on the box`);
 
-  // 3. The DNS record, a proxied CNAME to the tunnel.
+  // 3. The DNS records, proxied CNAMEs to the tunnel.
   const zone = await zoneId();
   const target = `${id}.cfargotunnel.com`;
-  const records = (await cf("GET", `/zones/${zone}/dns_records?name=${encodeURIComponent(hostname)}`)).result ?? [];
-  if (records.length === 0) {
-    await cf("POST", `/zones/${zone}/dns_records`, { type: "CNAME", name: hostname, content: target, proxied: true, ttl: 1, comment: "baize game server (Cloudflare Tunnel)" });
-    console.log(`DNS record created: ${hostname} -> the tunnel`);
-  } else {
-    const same = records.length === 1 && records[0].type === "CNAME" && records[0].content === target;
-    if (!same) fail(`${hostname} already has a DNS record that points elsewhere (${records.map((r) => r.type).join(", ")}). Remove or rename it, then run this again.`);
-    if (!records[0].proxied) await cf("PATCH", `/zones/${zone}/dns_records/${records[0].id}`, { proxied: true });
-    console.log(`DNS record already points at the tunnel`);
+  for (const name of hostnames) {
+    const records = (await cf("GET", `/zones/${zone}/dns_records?name=${encodeURIComponent(name)}`)).result ?? [];
+    if (records.length === 0) {
+      await cf("POST", `/zones/${zone}/dns_records`, { type: "CNAME", name, content: target, proxied: true, ttl: 1, comment: "baize game server (Cloudflare Tunnel)" });
+      console.log(`DNS record created: ${name} -> the tunnel`);
+    } else {
+      const same = records.length === 1 && records[0].type === "CNAME" && records[0].content === target;
+      if (!same) fail(`${name} already has a DNS record that points elsewhere (${records.map((r) => r.type).join(", ")}). Remove or rename it, then run this again.`);
+      if (!records[0].proxied) await cf("PATCH", `/zones/${zone}/dns_records/${records[0].id}`, { proxied: true });
+      console.log(`DNS record for ${name} already points at the tunnel`);
+    }
   }
 
   // 4. The token the box runs the tunnel with.

@@ -9,9 +9,9 @@ name: Put the waking page in front of the table server
 # "Test with the box paused" pauses the box (only when nobody is on the server) and wakes
 # it again through the page.
 # Cloud Run: set the repository variable BAIZE_ORIGIN_URL to the service's https://….run.app
-# address and run this workflow, and the Worker sends the whole address to Cloud Run, with
-# the Prized box as the fallback when Cloud Run doesn't answer. Clear the variable and run
-# it again to go back to Prized alone.
+# address and run this workflow, and the main address goes to Cloud Run. The box keeps its
+# own address, https://baize-prized.companyresearch.org, so players can choose either.
+# Set the variable to "none" (or delete it) and run this again to put the main address back on the box.
 
 on:
   workflow_dispatch:
@@ -44,6 +44,7 @@ jobs:
     timeout-minutes: 20
     env:
       HOSTNAME_PUBLIC: baize.companyresearch.org
+      PRIZED_HOSTNAME: baize-prized.companyresearch.org
       PRIZED_BOX: dragonfruit
     steps:
       - uses: actions/checkout@v4
@@ -71,10 +72,14 @@ jobs:
           PRIZED_API_KEY: ${{ secrets.PRIZED_API_KEY }}
         run: |
           sleep 10
-          if [ -n "${{ vars.BAIZE_ORIGIN_URL }}" ]; then
-            # On Cloud Run: the address should answer the game and pass a whole test deal.
+          origin="${{ vars.BAIZE_ORIGIN_URL }}"
+          if [ -n "$origin" ] && [ "$origin" != "none" ]; then
+            # The main address on Cloud Run: it should answer the game and pass a whole test deal.
             curl -fsS -m 30 "https://$HOSTNAME_PUBLIC/api/health"; echo
             npx vite-node server/smoke.ts -- "https://$HOSTNAME_PUBLIC"
+            # The box's own address answers the game or its start page (once its DNS exists).
+            HOSTNAME_PUBLIC="$PRIZED_HOSTNAME" node deploy/cloudflare/test-wake.mjs ${{ inputs.test_paused && '--paused' || '' }} \
+              || echo "::warning::$PRIZED_HOSTNAME did not answer yet. Run 'Deploy the table server to Prized' by hand to give it its DNS record."
           else
             node deploy/cloudflare/test-wake.mjs ${{ inputs.test_paused && '--paused' || '' }}
           fi

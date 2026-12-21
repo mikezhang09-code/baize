@@ -14,16 +14,15 @@
  *   from the server's own page or from GAME_ORIGINS (the GitHub Pages game, whose table
  *   links can name this server).
  *
- * - With ORIGIN_URL set (the Cloud Run service's https://….run.app address), every
- *   request goes to Cloud Run first, which starts by itself in a second or two. The
- *   Prized box is the fallback: when Cloud Run doesn't answer (it fails, times out or
- *   answers an error page of its own), the request goes to the box as above, start page
- *   included. A table lives on one server, so a request for a table Cloud Run doesn't
- *   know also asks the box, if it is running, before answering "no such table".
- *   Unset, the address goes to the Prized box alone.
+ * - With ORIGIN_URL set (the Cloud Run service's https://….run.app address), the main
+ *   address goes to Cloud Run, which starts by itself in a second or two, so it needs no
+ *   start page. The Prized box keeps its own address, PRIZED_HOSTNAME
+ *   (baize-prized.companyresearch.org), with the start page as above, so players can
+ *   choose either server. Unset, the main address goes to the box too.
  *
  * Bindings: PRIZED_API_KEY (secret), PRIZED_BOX (box name, default dragonfruit),
- * GAME_ORIGINS (space-separated, default the GitHub Pages site), ORIGIN_URL (optional).
+ * GAME_ORIGINS (space-separated, default the GitHub Pages site and the main address),
+ * ORIGIN_URL (optional), PRIZED_HOSTNAME (default baize-prized.companyresearch.org).
  * The key never reaches the browser.
  */
 
@@ -56,7 +55,9 @@ const CORS = {
   "access-control-allow-headers": "Content-Type",
   "access-control-max-age": "86400",
 };
-const DEFAULT_GAME_ORIGINS = "https://mikezhang09-code.github.io";
+const DEFAULT_GAME_ORIGINS = "https://mikezhang09-code.github.io https://baize.companyresearch.org";
+/** The Prized box's own address, for players who choose it over Cloud Run. */
+export const DEFAULT_PRIZED_HOSTNAME = "baize-prized.companyresearch.org";
 
 function json(body, status = 200, extra = {}) {
   return new Response(JSON.stringify(body), {
@@ -143,65 +144,44 @@ export function cloudOrigin(env) {
   }
 }
 
-/** Cloud Run's own refusals (429 when its one instance is full) count as down, like 5xx pages. */
-export function cloudIsDown(response) {
-  if (!response) return true;
-  if (response.status === 429) return !(response.headers.get("content-type") ?? "").includes("application/json");
-  return serverIsDown(response);
-}
-
-/** Paths that name a table, which lives on one server only. */
-const TABLE_PATH = /^\/api\/tables\/[a-z0-9]{4,32}\//;
-
-/** A fetch that gives up on headers after ms; a stream keeps flowing once its headers came. */
-async function fetchWithin(request, ms, init = {}) {
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), ms);
-  try {
-    return await fetch(request, { ...init, signal: abort.signal });
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * Ask Cloud Run. Answers its response, or null when it is down so the caller falls back
- * to the box. Reads give up after HEADER_TIMEOUT_MS. An action that falls back can't count
- * twice: the box doesn't know Cloud Run's tables, and a new table there is just a spare.
- */
+/** Pass a request to the Cloud Run service, streams included, and keep its answer as it is. */
 export async function proxyTo(origin, request) {
   const url = new URL(request.url);
   const forwarded = new Request(new URL(url.pathname + url.search, origin), request);
   forwarded.headers.set("x-forwarded-host", url.host);
-  const read = request.method === "GET" || request.method === "HEAD";
-  const response = read ? await fetchWithin(forwarded, HEADER_TIMEOUT_MS, { redirect: "manual" }) : await fetch(forwarded, { redirect: "manual" }).catch(() => null);
-  return cloudIsDown(response) ? null : response;
+  let response = null;
+  try {
+    response = await fetch(forwarded, { redirect: "manual" });
+  } catch {
+    response = null;
+  }
+  if (!serverIsDown(response) && response.status !== 429) return response;
+  // Cloud Run itself failed (not the game): the page retries /api by itself, a reload the rest.
+  if (url.pathname.startsWith("/api/")) {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    return json({ error: "waking", message: "The game server did not answer. Trying again." }, 503, { ...CORS, "retry-after": "3" });
+  }
+  return new Response("The game server did not answer. Reload the page in a moment.", {
+    status: 503,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "retry-after": "3" },
+  });
 }
 
-/** Cloud Run answered "no such table" for a table path. */
-async function unknownTable(response, url) {
-  if (response.status !== 404 || !TABLE_PATH.test(url.pathname)) return false;
-  const body = await response.clone().json().catch(() => null);
-  return body?.error === "no such table";
+/** Does this request go to Cloud Run (its address, or null for the Prized box)? */
+export function cloudFor(url, env) {
+  const origin = cloudOrigin(env);
+  if (!origin) return null;
+  const prizedHost = (env.PRIZED_HOSTNAME || DEFAULT_PRIZED_HOSTNAME).toLowerCase();
+  return url.hostname.toLowerCase() === prizedHost ? null : origin;
 }
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const origin = cloudOrigin(env);
-    if (origin && url.pathname !== START_PATH) {
-      // Bodies can be read once: Cloud Run gets a copy, the box keeps the original.
-      const cloud = await proxyTo(origin, request.clone());
-      if (cloud && !(await unknownTable(cloud, url))) return cloud;
-      if (cloud) {
-        // A table made on the box while Cloud Run was down: ask the box if it is up, never wake it.
-        const box = await fetchWithin(request, 5000);
-        if (!serverIsDown(box) && box.status !== 404) return box;
-        return cloud;
-      }
-      // Cloud Run is down: carry on to the box below.
+    const origin = cloudFor(url, env);
+    if (origin) {
+      if (url.pathname === START_PATH) return json({ state: "running" });
+      return proxyTo(origin, request);
     }
 
     if (url.pathname === START_PATH) {

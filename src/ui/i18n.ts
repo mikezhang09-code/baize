@@ -170,6 +170,8 @@ export interface Copy {
   friendsHelp: string;
   serverLabel: string;
   serverHelp: string;
+  serverCloud: string;
+  serverPrized: string;
   nickname: string;
   createTable: string;
   joinTitle: string;
@@ -419,7 +421,9 @@ const EN: Copy = {
   friends: "Play with friends",
   friendsHelp: "Make a table on a game server and send its link. Friends sit by nickname, and robots play every empty seat. The solo game here stays as it is.",
   serverLabel: "Game server",
-  serverHelp: "The https address of your Baize server, such as the Instabox link.",
+  serverHelp: "Google Cloud starts at once; the Prized box wakes in about 20 seconds. Or paste another Baize server's https address.",
+  serverCloud: "Google Cloud",
+  serverPrized: "Prized box",
   nickname: "Your name at the table",
   createTable: "Make a table",
   joinTitle: "Join the table",
@@ -669,7 +673,9 @@ const ZH: Copy = {
   friends: "和朋友一起打",
   friendsHelp: "在游戏服务器上开一张桌，把链接发给朋友。朋友用昵称入座，空位由机器人来打。这里的单人游戏不受影响。",
   serverLabel: "游戏服务器",
-  serverHelp: "Baize 服务器的 https 地址，比如 Instabox 的链接。",
+  serverHelp: "Google Cloud 立即启动；Prized 主机约 20 秒唤醒。也可以粘贴其他 Baize 服务器的 https 地址。",
+  serverCloud: "Google Cloud",
+  serverPrized: "Prized 主机",
   nickname: "你在桌上的名字",
   createTable: "开一张桌",
   joinTitle: "加入这张桌",

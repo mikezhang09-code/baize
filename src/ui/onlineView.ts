@@ -1,4 +1,5 @@
 import type { Seat } from "../engine/types";
+import { KNOWN_SERVERS } from "../online/config";
 import { SEATS } from "../engine/types";
 import { shareUrl } from "../online/client";
 import { seatsCanMove, type SeatInfo, type TableView } from "../online/protocol";
@@ -250,6 +251,10 @@ export function friendsOverlay(model: Model): string {
     <h2>${esc(text.friends)}</h2>
     <p>${esc(text.friendsHelp)}</p>
     <label class="field">${esc(text.serverLabel)} <input id="friends-server" inputmode="url" placeholder="https://" value="${esc(form.server)}" /></label>
+    <div class="server-picks">${KNOWN_SERVERS.map(
+      (server) =>
+        `<button type="button" data-action="friends-server" data-server="${esc(server.url)}" aria-pressed="${form.server === server.url}">${esc(server.id === "cloud" ? text.serverCloud : text.serverPrized)}</button>`,
+    ).join("")}</div>
     <p class="field-help">${esc(text.serverHelp)}</p>
     <label class="field">${esc(text.nickname)} <input id="friends-name" maxlength="20" autocomplete="nickname" value="${esc(form.name)}" /></label>
     ${form.busy && form.pause ? `<p class="online-status">${esc(form.pause === "resting" ? text.resting : text.waking)}</p>` : form.error ? `<p class="online-error">${esc(form.error)}</p>` : ""}
