@@ -851,6 +851,39 @@ td.why-tap { padding-right: 12px; }
   background: rgba(28, 23, 18, 0.06);
 }
 .coach-ai p { margin: 0 0 6px; }
+.coach-thread .coach-q {
+  margin: 10px 0 6px auto;
+  max-width: 88%;
+  width: fit-content;
+  padding: 6px 10px;
+  border-radius: 10px 10px 2px 10px;
+  background: var(--gold);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.coach-thread .coach-answer + .coach-q { margin-top: 10px; }
+.coach-thread .coach-wait { margin: 6px 0 0; }
+.coach-ask-row { display: flex; gap: 8px; margin-top: 8px; }
+.coach-ask-row input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid rgba(28, 23, 18, 0.2);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 16px;
+  background: #fffdf8;
+  color: var(--ink);
+}
+.coach-ask-row button {
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 14px;
+  background: var(--gold);
+  color: var(--ink);
+}
+.coach-ask-row :disabled { opacity: 0.6; }
+.coach-note { margin: 8px 0 0; font-size: 13px; color: #5c4630; }
 .coach-ai p:last-child { margin-bottom: 0; }
 .coach-wait { margin: 8px 0 0; color: #5c4630; font-style: italic; }
 .coach-error, .key-status.error { color: var(--double); }

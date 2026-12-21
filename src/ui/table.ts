@@ -23,7 +23,7 @@ import { cleanServer, createTable, fetchDeals, forgetLastTable, lastTable, saveL
 import type { TableAction, TableView } from "../online/protocol";
 import { toScreen } from "../online/rotate";
 import { swapAskedOfMe, tableShareUrl } from "./onlineView";
-import { AiError, askAi, callPrompt, decisionStamp, keyOf, listModels, loadModelList, modelOf, playPrompt, providerOf, saveAiSettings, saveModelList, type ProviderId } from "./coach";
+import { AiError, askAi, askAiChat, callPrompt, decisionStamp, followUpMessages, followUpsLeft, keyOf, MAX_QUESTION, listModels, loadModelList, modelOf, playPrompt, providerOf, saveAiSettings, saveModelList, type ProviderId } from "./coach";
 
 /**
  * Robots play the last ten tricks by sampled double-dummy analysis, keeping the
@@ -43,6 +43,7 @@ export function mount(target: Element): void {
   root = target;
   root.addEventListener("click", onClick);
   root.addEventListener("change", onChange);
+  root.addEventListener("input", onInput);
   // Coming back to a table that went to rest picks it up again.
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => {
@@ -106,7 +107,31 @@ function remember(): void {
 
 function paint(): void {
   if (!root) return;
+  // A question being typed to the coach survives the table repainting around it.
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  const asking = active instanceof HTMLInputElement && active.classList.contains("coach-question") && root.contains(active)
+    ? { where: active.dataset.where ?? "", start: active.selectionStart, end: active.selectionEnd }
+    : null;
   root.innerHTML = renderApp(model);
+  if (coachScroll) {
+    coachScroll = false;
+    root.querySelectorAll<HTMLElement>(".coach-thread").forEach((thread) => (thread.scrollTop = thread.scrollHeight));
+  }
+  if (asking) {
+    const input = root.querySelector<HTMLInputElement>(`input.coach-question[data-where="${asking.where}"]`);
+    if (input && !input.disabled) {
+      input.focus();
+      if (asking.start !== null) input.setSelectionRange(asking.start, asking.end ?? asking.start);
+    }
+  }
+}
+
+/** Set when a question or answer joins the coach's conversation, so the next paint shows its end. */
+let coachScroll = false;
+
+function onInput(event: Event): void {
+  const input = event.target instanceof HTMLInputElement ? event.target : null;
+  if (input?.classList.contains("coach-question")) model.coachDraft = input.value;
 }
 
 function onKey(event: KeyboardEvent): void {
@@ -115,6 +140,13 @@ function onKey(event: KeyboardEvent): void {
     event.preventDefault();
     if (event.key === "Enter") saveCoachSettings();
     else closeReading();
+    return;
+  }
+  // Enter sends the question, except while an input method is still composing (as in Chinese).
+  if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229 && event.target instanceof HTMLInputElement && event.target.classList.contains("coach-question")) {
+    event.preventDefault();
+    model.coachDraft = event.target.value;
+    void askFollowUp();
     return;
   }
   if (tag === "INPUT" || tag === "TEXTAREA") return;
@@ -304,6 +336,12 @@ function onClick(event: Event): void {
   }
   if (action === "explain") {
     void explain();
+    return;
+  }
+  if (action === "ask-coach") {
+    const input = target.closest(".coach-panel")?.querySelector<HTMLInputElement>("input.coach-question");
+    if (input) model.coachDraft = input.value;
+    void askFollowUp();
     return;
   }
   if (action === "open-coach") {
@@ -828,6 +866,7 @@ function forgetAdvice(): void {
   model.advice = null;
   model.explanation = null;
   model.coachBusy = false;
+  model.coachDraft = "";
 }
 
 /** Work out Baize's suggestion for the player's call or card, from what they can see. */
@@ -838,6 +877,7 @@ function suggest(): void {
     const advice = adviseCall("S", model.hands.S, model.auction, model.vulAtDeal);
     model.advice = { kind: "call", stamp: decisionStamp(model.auction, null), advice };
     model.explanation = null;
+    model.coachDraft = "";
     // On small screens, open the bidding pad at the suggested level.
     if (advice.call.type === "bid") model.bidLevel = advice.call.level;
     paint();
@@ -857,6 +897,7 @@ function suggest(): void {
     model.coachBusy = false;
     model.advice = { kind: "card", stamp: decisionStamp(model.auction, position), advice };
     model.explanation = null;
+    model.coachDraft = "";
     model.selected = cardKey(advice.card);
     tableAudio.select();
     paint();
@@ -874,13 +915,13 @@ async function explain(): Promise<void> {
   let prompt: string;
   if (advice.kind === "call") {
     if (!model.hands || !model.vulAtDeal) return;
-    prompt = callPrompt(model.lang, model.hands.S, model.auction, model.vulAtDeal, advice.advice);
+    prompt = callPrompt(model.lang, model.hands.S, model.auction, model.vulAtDeal, advice.advice, model.whys);
   } else {
     if (!model.play) return;
-    prompt = playPrompt(model.lang, playerView(model.play), model.auction, model.vulAtDeal, advice.advice);
+    prompt = playPrompt(model.lang, playerView(model.play), model.auction, model.vulAtDeal, advice.advice, model.whys);
   }
   const stamp = advice.stamp;
-  model.explanation = { stamp, state: "loading", text: "" };
+  model.explanation = { stamp, state: "loading", text: "", context: prompt, turns: [], asking: false, askError: null };
   paint();
   let result: { state: "done" | "error"; text: string };
   try {
@@ -891,7 +932,49 @@ async function explain(): Promise<void> {
   if (result.state === "error" && result.text === "Choose a model first") result.text = copy(model.lang).modelMissing;
   // The player may have moved on while the model was thinking.
   if (model.explanation?.stamp !== stamp || liveAdvice(model)?.stamp !== stamp) return;
-  model.explanation = { stamp, ...result };
+  model.explanation = { ...model.explanation, ...result };
+  paint();
+}
+
+/**
+ * Send the player's follow-up question about the suggestion in front of them. The
+ * conversation carries the same view of the table as the first explanation, so the
+ * coach still sees only what the player may see, and it ends when the player moves on.
+ */
+async function askFollowUp(): Promise<void> {
+  const explanation = model.explanation;
+  const advice = liveAdvice(model);
+  const question = model.coachDraft.trim().slice(0, MAX_QUESTION);
+  if (!explanation || !advice || explanation.stamp !== advice.stamp) return;
+  if (explanation.state !== "done" || !explanation.context || explanation.asking || !question) return;
+  if (followUpsLeft(explanation) === 0) return;
+  const messages = followUpMessages(explanation, question, model.lang);
+  const turns = [...(explanation.turns ?? []), { question, answer: null }];
+  const stamp = explanation.stamp;
+  model.explanation = { ...explanation, turns, asking: true, askError: null };
+  model.coachDraft = "";
+  coachScroll = true;
+  paint();
+  let answer: string | null = null;
+  let failure: string | null = null;
+  try {
+    answer = await askAiChat(model.ai, messages);
+  } catch (error) {
+    failure = error instanceof AiError ? error.message : String(error);
+  }
+  const now = model.explanation;
+  if (!now || now.stamp !== stamp || liveAdvice(model)?.stamp !== stamp) return;
+  const kept = [...(now.turns ?? [])];
+  if (answer !== null) {
+    kept[kept.length - 1] = { question, answer };
+    model.explanation = { ...now, turns: kept, asking: false, askError: null };
+  } else {
+    // The question goes back in the box, so the player can send it again.
+    kept.pop();
+    if (!model.coachDraft) model.coachDraft = question;
+    model.explanation = { ...now, turns: kept, asking: false, askError: failure === "Choose a model first" ? copy(model.lang).modelMissing : failure };
+  }
+  coachScroll = true;
   paint();
 }
 

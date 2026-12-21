@@ -3,7 +3,9 @@ import { formatCard, handDiagram, SUIT_GLYPH } from "../engine/cards";
 import type { CallAdvice, CallMeaning, PlayAdvice } from "../engine/ai/coach";
 import type { AuctionState, Card, PlayerView, Seat, Side, Suit } from "../engine/types";
 import { SEATS } from "../engine/types";
+import type { WhyLog } from "../engine/ai/why";
 import type { Lang } from "./i18n";
+import { callWhyText, cardWhyText } from "./why";
 
 /**
  * The coach: Baize's own suggestion for the human's call or card, told in words,
@@ -17,10 +19,70 @@ export type Advice =
   | { kind: "call"; stamp: string; advice: CallAdvice }
   | { kind: "card"; stamp: string; advice: PlayAdvice };
 
+/** One follow-up question the player asked about the suggestion, and the coach's answer once it comes. */
+export interface ChatTurn {
+  question: string;
+  answer: string | null;
+}
+
 export interface Explanation {
   stamp: string;
   state: "loading" | "done" | "error";
   text: string;
+  /** The request that opened the explanation: the table as the player sees it, sent again with each question. */
+  context?: string;
+  /** Follow-up questions about the same suggestion, oldest first. */
+  turns?: ChatTurn[];
+  /** A follow-up question is waiting for its answer. */
+  asking?: boolean;
+  /** The provider's error on the last follow-up question, if it failed. */
+  askError?: string | null;
+}
+
+/** Follow-up questions allowed on one suggestion, to keep the cost of a decision small. */
+export const MAX_FOLLOW_UPS = 6;
+/** The longest follow-up question, in characters. */
+export const MAX_QUESTION = 300;
+
+/** Room for another question on this explanation. */
+export function followUpsLeft(explanation: Explanation): number {
+  return Math.max(0, MAX_FOLLOW_UPS - (explanation.turns?.length ?? 0));
+}
+
+/** A role in the conversation sent to the provider. */
+export interface ChatMessage {
+  role: "user" | "coach";
+  text: string;
+}
+
+/**
+ * The conversation for a follow-up question: the original request (only what the player can
+ * see), the coach's first explanation, the earlier questions and answers, and the new question.
+ */
+export function followUpMessages(explanation: Explanation, question: string, lang: Lang): ChatMessage[] {
+  const messages: ChatMessage[] = [
+    { role: "user", text: explanation.context ?? "" },
+    { role: "coach", text: explanation.text },
+  ];
+  for (const turn of explanation.turns ?? []) {
+    if (turn.answer === null) continue;
+    messages.push({ role: "user", text: turn.question }, { role: "coach", text: turn.answer });
+  }
+  messages.push({ role: "user", text: followUpQuestion(lang, question) });
+  return messages;
+}
+
+/** The player's question, with the rules the coach keeps to on every answer. */
+export function followUpQuestion(lang: Lang, question: string): string {
+  const language = lang === "zh" ? "Answer in Simplified Chinese." : "Answer in English.";
+  return [
+    `The player asks a follow-up question: "${question.slice(0, MAX_QUESTION)}"`,
+    "",
+    "Answer as their bridge coach, about this deal or the bridge idea behind it.",
+    "Use only what the player can see; never claim to know a hidden card, only what the bidding and play suggest.",
+    "If the question is not about bridge, say briefly that you can only help with the game, and offer a bridge point instead.",
+    `${language} Keep it under 120 words, in plain sentences or a few short bullets.`,
+  ].join("\n");
 }
 
 /**
@@ -366,9 +428,15 @@ function handText(hand: Card[]): string {
   return handDiagram(hand).join("  ");
 }
 
-function auctionText(auction: AuctionState): string {
+/** The auction in words, with the robots' own stated meaning beside each of their calls when known. */
+function auctionText(auction: AuctionState, whys?: WhyLog | null): string {
   if (auction.calls.length === 0) return `No calls yet; ${SEAT_EN[auction.dealer]} dealt.`;
-  return auction.calls.map(({ seat, call }) => `${SEAT_EN[seat]} ${describeCall(call)}`).join(", ");
+  return auction.calls
+    .map(({ seat, call }, index) => {
+      const why = whys?.calls[index];
+      return `${SEAT_EN[seat]} ${describeCall(call)}${why ? ` (robot's meaning: ${callWhyText("en", why)})` : ""}`;
+    })
+    .join(", ");
 }
 
 function vulText(vul: Record<Side, boolean>): string {
@@ -398,7 +466,7 @@ function task(lang: Lang, what: "call" | "card"): string {
 }
 
 /** The request for a call explanation: South's hand, the auction, and Baize's suggestion. */
-export function callPrompt(lang: Lang, hand: Card[], auction: AuctionState, vul: Record<Side, boolean>, advice: CallAdvice): string {
+export function callPrompt(lang: Lang, hand: Card[], auction: AuctionState, vul: Record<Side, boolean>, advice: CallAdvice, whys?: WhyLog | null): string {
   return [
     task(lang, "call"),
     "",
@@ -406,14 +474,21 @@ export function callPrompt(lang: Lang, hand: Card[], auction: AuctionState, vul:
     AGREEMENT,
     vulText(vul),
     `Dealer: ${SEAT_EN[auction.dealer]}.`,
-    `Auction so far: ${auctionText(auction)}`,
+    `Auction so far: ${auctionText(auction, whys)}`,
     `South's hand: ${handText(hand)}`,
     `Baize suggests: ${describeCall(advice.call)}. ${callLines("en", advice).join(" ")}`,
   ].join("\n");
 }
 
 /** The request for a card explanation, built only from what the player can see. */
-export function playPrompt(lang: Lang, view: PlayerView, auction: AuctionState | null, vul: Record<Side, boolean> | null, advice: PlayAdvice): string {
+export function playPrompt(
+  lang: Lang,
+  view: PlayerView,
+  auction: AuctionState | null,
+  vul: Record<Side, boolean> | null,
+  advice: PlayAdvice,
+  whys?: WhyLog | null,
+): string {
   const contract = view.contract;
   const role =
     contract.declarer === "S"
@@ -426,16 +501,22 @@ export function playPrompt(lang: Lang, view: PlayerView, auction: AuctionState |
     "",
     AGREEMENT,
     vul ? vulText(vul) : "",
-    auction ? `Auction: ${auctionText(auction)}` : "",
+    auction ? `Auction: ${auctionText(auction, whys)}` : "",
     `Contract: ${formatContract(contract)} by ${SEAT_EN[contract.declarer]}${view.trump ? `, ${SUIT_EN[view.trump]} trumps` : ", notrump"}.`,
     role,
   ];
+  // The robots' reasons for cards already played, as the table's Why? notes show them.
+  const played = (index: number, seat: Seat, card: Card) => {
+    const why = whys?.cards[index];
+    return `${SEAT_EN[seat]} ${formatCard(card)}${why ? ` (robot: ${cardWhyText("en", why)})` : ""}`;
+  };
   view.tricks.forEach((trick, i) => {
-    const cards = trick.cards.map(({ seat, card }) => `${SEAT_EN[seat]} ${formatCard(card)}`).join(", ");
+    const cards = trick.cards.map(({ seat, card }, j) => played(i * 4 + j, seat, card)).join(", ");
     lines.push(`Trick ${i + 1}: ${cards}; won by ${SEAT_EN[trick.winner]}.`);
   });
   if (view.currentTrick.length > 0) {
-    lines.push(`Current trick so far: ${view.currentTrick.map(({ seat, card }) => `${SEAT_EN[seat]} ${formatCard(card)}`).join(", ")}.`);
+    const start = view.tricks.length * 4;
+    lines.push(`Current trick so far: ${view.currentTrick.map(({ seat, card }, j) => played(start + j, seat, card)).join(", ")}.`);
   }
   for (const seat of SEATS) {
     const hand = view.hands[seat];
@@ -490,6 +571,11 @@ function headersFor(settings: AiSettings): Record<string, string> {
 
 /** Ask the chosen provider, with the player's own key, and return the answer's text. */
 export async function askAi(settings: AiSettings, prompt: string, signal?: AbortSignal): Promise<string> {
+  return askAiChat(settings, [{ role: "user", text: prompt }], signal);
+}
+
+/** Send a conversation, starting and ending with the player's turn, and return the coach's answer. */
+export async function askAiChat(settings: AiSettings, messages: ChatMessage[], signal?: AbortSignal): Promise<string> {
   const provider = providerOf(settings.provider);
   const base = apiBase(settings);
   const model = modelOf(settings);
@@ -500,7 +586,7 @@ export async function askAi(settings: AiSettings, prompt: string, signal?: Abort
 
   if (provider.kind === "gemini") {
     const url = `${base}/models/${encodeURIComponent(model.replace(/^models\//, ""))}:generateContent`;
-    const contents = [{ role: "user", parts: [{ text: prompt }] }];
+    const contents = messages.map(({ role, text }) => ({ role: role === "coach" ? "model" : "user", parts: [{ text }] }));
     let response = await post(url, { contents, generationConfig: { thinkingConfig: { thinkingLevel: "low" } } });
     let reply = await readReply(response);
     // An older model without thinking levels: ask again without them.
@@ -513,13 +599,14 @@ export async function askAi(settings: AiSettings, prompt: string, signal?: Abort
     const parts = reply.candidates?.[0]?.content?.parts ?? [];
     return answer(parts.filter((part) => !part.thought).map((part) => part.text ?? "").join(""));
   }
+  const chat = messages.map(({ role, text }) => ({ role: role === "coach" ? "assistant" : "user", content: text }));
   if (provider.kind === "anthropic") {
-    const response = await post(`${base}/messages`, { model, max_tokens: 1024, messages: [{ role: "user", content: prompt }] });
+    const response = await post(`${base}/messages`, { model, max_tokens: 1024, messages: chat });
     const reply = await readReply(response);
     if (!response.ok) throw new AiError(errorText(reply, response.status));
     return answer((reply.content ?? []).filter((block) => block.type === "text").map((block) => block.text ?? "").join(""));
   }
-  const response = await post(`${base}/chat/completions`, { model, messages: [{ role: "user", content: prompt }] });
+  const response = await post(`${base}/chat/completions`, { model, messages: chat });
   const reply = await readReply(response);
   if (!response.ok) throw new AiError(errorText(reply, response.status));
   return answer(reply.choices?.[0]?.message?.content ?? "");

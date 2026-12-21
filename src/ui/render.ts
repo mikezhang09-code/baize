@@ -4,7 +4,7 @@ import { legalPlays as legalCards } from "../engine/play";
 import { totals } from "../engine/rubber";
 import type { Call, Card, Seat, Strain, Suit } from "../engine/types";
 import { SEATS } from "../engine/types";
-import { adviceTitle, callLines, decisionStamp, keyOf, modelChoices, modelOf, playLines, providerOf, PROVIDERS, type Advice } from "./coach";
+import { adviceTitle, callLines, decisionStamp, followUpsLeft, keyOf, MAX_QUESTION, modelChoices, modelOf, playLines, providerOf, PROVIDERS, type Advice, type Explanation } from "./coach";
 import { archiveOverlay, practiceResultOverlay } from "./archiveView";
 import { agreementOverlay, rulesOverlay } from "./guides";
 import { copy, fill, type Lang } from "./i18n";
@@ -496,7 +496,7 @@ function coachPanel(model: Model, where: "dock" | "rail"): string {
   const provider = providerOf(model.ai.provider).label;
   let ai = "";
   if (explanation?.state === "loading") ai = `<p class="coach-wait">${esc(fill(text.explaining, { provider }))}</p>`;
-  else if (explanation?.state === "done") ai = `<div class="coach-ai">${explanationHtml(explanation.text)}</div>`;
+  else if (explanation?.state === "done") ai = followUps(model, explanation, where);
   else if (explanation?.state === "error") ai = `<p class="coach-error">${esc(fill(text.keyFailed, { error: explanation.text }))}</p>`;
   const explainButton = !explanation || explanation.state === "error"
     ? keyOf(model.ai)
@@ -509,6 +509,34 @@ function coachPanel(model: Model, where: "dock" | "rail"): string {
     ${ai}
     <div class="coach-actions">${act}${explainButton}</div>
   </section>`;
+}
+
+/**
+ * The conversation under the coach's explanation: the player's questions, the answers,
+ * and a box for the next question while there is room for one.
+ */
+function followUps(model: Model, explanation: Explanation, where: "dock" | "rail"): string {
+  const text = copy(model.lang);
+  const provider = providerOf(model.ai.provider).label;
+  const turns = (explanation.turns ?? [])
+    .map(({ question, answer }) => {
+      const reply = answer === null ? "" : `<div class="coach-answer">${explanationHtml(answer)}</div>`;
+      return `<p class="coach-q">${esc(question)}</p>${reply}`;
+    })
+    .join("");
+  const first = `<div class="coach-answer">${explanationHtml(explanation.text)}</div>`;
+  const wait = explanation.asking ? `<p class="coach-wait">${esc(fill(text.explaining, { provider }))}</p>` : "";
+  const error = explanation.askError ? `<p class="coach-error">${esc(fill(text.keyFailed, { error: explanation.askError }))}</p>` : "";
+  const left = followUpsLeft(explanation);
+  const form = left === 0
+    ? `<p class="coach-note">${esc(text.followUpLimit)}</p>`
+    : `<div class="coach-ask-row">
+        <input class="coach-question" data-where="${where}" type="text" maxlength="${MAX_QUESTION}" autocomplete="off"
+          enterkeyhint="send" aria-label="${esc(text.followUpLabel)}" placeholder="${esc(text.followUpPlaceholder)}"
+          value="${esc(model.coachDraft)}" ${explanation.asking ? "disabled" : ""} />
+        <button type="button" data-action="ask-coach" ${explanation.asking ? "disabled" : ""}>${esc(text.followUpSend)}</button>
+      </div>`;
+  return `<div class="coach-chat"><div class="coach-ai coach-thread">${first}${turns}${wait}${error}</div>${form}</div>`;
 }
 
 /** A list to pick from once the provider has listed its models; a box to type in until then. */

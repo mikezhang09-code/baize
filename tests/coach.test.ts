@@ -9,7 +9,8 @@ import { cardKey, handDiagram, parseCards } from "../src/engine/cards";
 import { applyPlay, playerView, startPlay } from "../src/engine/play";
 import type { AuctionState, Call, Card, PlayState, Seat } from "../src/engine/types";
 import { SEATS } from "../src/engine/types";
-import { apiBase, askAi, callLines, callPrompt, defaultAiSettings, listModels, loadAiSettings, loadModelList, modelChoices, playLines, playPrompt, saveModelList, type AiSettings } from "../src/ui/coach";
+import { explainCall, emptyWhyLog } from "../src/engine/ai/why";
+import { apiBase, askAi, askAiChat, callLines, callPrompt, defaultAiSettings, followUpMessages, followUpsLeft, listModels, MAX_FOLLOW_UPS, MAX_QUESTION, loadAiSettings, loadModelList, modelChoices, playLines, playPrompt, saveModelList, type AiSettings } from "../src/ui/coach";
 
 const NV = { NS: false, EW: false };
 
@@ -279,5 +280,63 @@ describe("the AI client", () => {
     expect(store.has("baize-ai-models")).toBe(false);
     store.set("baize-ai-models", "not json");
     expect(loadModelList("gemini")).toEqual([]);
+  });
+});
+
+describe("follow-up questions to the coach", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const hand = cards("AS KS 7S 2S AH 9H 4H KD QD 5D 8C 6C 3C");
+
+  it("tells the coach what the robots' calls mean, from the auction alone", () => {
+    const opening = bid(1, "H");
+    const whys = emptyWhyLog();
+    whys.calls[0] = explainCall("W", opening, createAuction("W"));
+    const auction = auctionOf("W", [opening, P, P]);
+    const prompt = callPrompt("en", hand, auction, NV, adviseCall("S", hand, auction, NV), whys);
+    expect(prompt).toMatch(/West 1♥ \(robot's meaning: [^)]*hearts/);
+    expect(prompt).toMatch(/East Pass$/m);
+  });
+
+  it("sends the same view of the table, the first answer and earlier questions, in the player's language", () => {
+    const explanation = {
+      stamp: "bid:0",
+      state: "done" as const,
+      text: "Open 1NT.",
+      context: "The table as South sees it.",
+      turns: [{ question: "Why not 1♠?", answer: "Only four spades." }],
+    };
+    const messages = followUpMessages(explanation, "What if I had 18 points?", "zh");
+    expect(messages.map(({ role }) => role)).toEqual(["user", "coach", "user", "coach", "user"]);
+    expect(messages[0]!.text).toBe("The table as South sees it.");
+    expect(messages[1]!.text).toBe("Open 1NT.");
+    expect(messages[4]!.text).toContain("What if I had 18 points?");
+    expect(messages[4]!.text).toContain("Simplified Chinese");
+    expect(messages[4]!.text).toContain("never claim to know a hidden card");
+    expect(followUpMessages(explanation, "x".repeat(MAX_QUESTION + 50), "en")[4]!.text).not.toContain("x".repeat(MAX_QUESTION + 1));
+    expect(followUpsLeft(explanation)).toBe(MAX_FOLLOW_UPS - 1);
+  });
+
+  it("passes the conversation in each provider's own roles", async () => {
+    const messages = [
+      { role: "user" as const, text: "Table" },
+      { role: "coach" as const, text: "Open 1NT." },
+      { role: "user" as const, text: "Why?" },
+    ];
+    const gemini = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Balanced." }] } }] }), { status: 200 })));
+    vi.stubGlobal("fetch", gemini);
+    expect(await askAiChat({ ...defaultAiSettings(), keys: { gemini: "k" } }, messages)).toBe("Balanced.");
+    const sent = JSON.parse((gemini.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(sent.contents.map((entry: { role: string }) => entry.role)).toEqual(["user", "model", "user"]);
+
+    const claude = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ content: [{ type: "text", text: "Balanced." }] }), { status: 200 })));
+    vi.stubGlobal("fetch", claude);
+    await askAiChat({ ...defaultAiSettings(), provider: "anthropic", keys: { anthropic: "k" } }, messages);
+    const body = JSON.parse((claude.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.messages).toEqual([
+      { role: "user", content: "Table" },
+      { role: "assistant", content: "Open 1NT." },
+      { role: "user", content: "Why?" },
+    ]);
   });
 });

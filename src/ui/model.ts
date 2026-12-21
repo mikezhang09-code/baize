@@ -107,6 +107,8 @@ export interface Model {
   coachBusy: boolean;
   /** The AI provider's longer explanation of the suggestion. */
   explanation: Explanation | null;
+  /** A follow-up question to the coach, as typed so far. */
+  coachDraft: string;
   /** The coach settings sheet, where the player keeps their own AI key. */
   coachSettings: boolean;
   ai: AiSettings;
@@ -186,6 +188,7 @@ export function freshModel(): Model {
     advice: null,
     coachBusy: false,
     explanation: null,
+    coachDraft: "",
     coachSettings: false,
     ai,
     aiModels: loadModelList(ai.provider),

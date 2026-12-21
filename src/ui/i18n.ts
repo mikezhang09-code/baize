@@ -95,6 +95,10 @@ export interface Copy {
   playIt: string;
   explain: string;
   explaining: string;
+  followUpLabel: string;
+  followUpPlaceholder: string;
+  followUpSend: string;
+  followUpLimit: string;
   addKey: string;
   hideAdvice: string;
   coach: string;
@@ -347,6 +351,10 @@ const EN: Copy = {
   playIt: "Play {card}",
   explain: "Explain with {provider}",
   explaining: "{provider} is thinking…",
+  followUpLabel: "Ask the coach a follow-up question",
+  followUpPlaceholder: "Ask why, or what if…",
+  followUpSend: "Ask",
+  followUpLimit: "That’s all the questions for this suggestion. Ask Suggest again on your next decision.",
   addKey: "Add an AI key for a fuller explanation",
   hideAdvice: "Hide",
   coach: "Coach",
@@ -366,7 +374,7 @@ const EN: Copy = {
   keyMissing: "Paste a key first.",
   keyFailed: "The AI provider said: {error}",
   privacyTitle: "What leaves this page",
-  privacyKey: "Your key is kept only in this browser. With each Explain request it goes to the AI provider, through the relay above if one is set. The relay passes requests on and keeps nothing. Anyone using this browser can use the key, so remove it on a shared computer. The provider bills or limits your key, not Baize.",
+  privacyKey: "Your key is kept only in this browser. With each Explain request or follow-up question it goes to the AI provider, through the relay above if one is set. The relay passes requests on and keeps nothing. Anyone using this browser can use the key, so remove it on a shared computer. The provider bills or limits your key, not Baize.",
   privacyCards: "Each request carries only what you can see at the table: your hand, dummy once it is down, the auction and the cards played. Never a hidden hand.",
   providerLabel: "Provider",
   baseUrlLabel: "Base URL (OpenAI-compatible, such as https://host/v1)",
@@ -599,6 +607,10 @@ const ZH: Copy = {
   playIt: "打出 {card}",
   explain: "用 {provider} 详细讲解",
   explaining: "{provider} 正在思考…",
+  followUpLabel: "向教练追问",
+  followUpPlaceholder: "问为什么，或者换一种打法会怎样…",
+  followUpSend: "提问",
+  followUpLimit: "这条建议的追问次数用完了。下一次轮到你时，可以再点“建议”。",
   addKey: "添加 AI 密钥，获得更详细的讲解",
   hideAdvice: "收起",
   coach: "教练",
@@ -618,7 +630,7 @@ const ZH: Copy = {
   keyMissing: "请先粘贴密钥。",
   keyFailed: "AI 服务商返回：{error}",
   privacyTitle: "会发送什么",
-  privacyKey: "密钥只保存在这个浏览器里。每次“详细讲解”时，它会发送给 AI 服务商；如果设置了上面的中转，就经由中转发送。中转只转发请求，不保存任何内容。用这个浏览器的人都能用到这个密钥，所以在公用电脑上请删除。费用和限额记在你的密钥上，与白泽无关。",
+  privacyKey: "密钥只保存在这个浏览器里。每次“详细讲解”或追问时，它会发送给 AI 服务商；如果设置了上面的中转，就经由中转发送。中转只转发请求，不保存任何内容。用这个浏览器的人都能用到这个密钥，所以在公用电脑上请删除。费用和限额记在你的密钥上，与白泽无关。",
   privacyCards: "每次请求只包含你在牌桌上能看到的：你的牌、摊开后的明手、叫牌过程和已经打出的牌。从不发送看不到的牌。",
   providerLabel: "服务商",
   baseUrlLabel: "接口地址（兼容 OpenAI，例如 https://host/v1）",

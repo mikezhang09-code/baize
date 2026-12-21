@@ -130,6 +130,7 @@ function modelForPlay(turnAfterWest: boolean): Model {
     advice: null,
     coachBusy: false,
     explanation: null,
+    coachDraft: "",
     coachSettings: false,
     ai: { provider: "gemini", keys: {}, models: {}, baseUrl: "", relay: "" },
     aiModels: [],
